@@ -601,25 +601,32 @@
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Issuance is already rejected later. This only fails earlier."
+  "note": "Issuance is already rejected later. This only fails earlier.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50114": {
   "rating": "high",
   "basis": "legal",
   "specs": [
-   "arf-pid-02",
-   "arf-issu-12"
+   "arf-pid-02"
   ],
-  "note": "PIDs must also be issued as mdoc. The open part is maturity and correct CBOR types."
+  "note": "PIDs must also be issued as mdoc. The open part is maturity and correct CBOR types.",
+  "why": "A PID provider must issue every PID as mdoc too, and Keycloak's mdoc issuance is still experimental. It is High and not Blocker because the experimental mdoc issuer exists and attestation providers often need SD-JWT VC only.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50116": {
   "rating": "high",
   "basis": "legal",
   "specs": [
-   "arf-pid-02",
-   "c2977-annex-4-formats"
+   "arf-pid-02"
   ],
-  "note": "Valid PID and mDL mdocs need correct CBOR date and byte types."
+  "note": "Valid PID and mDL mdocs need correct CBOR date and byte types.",
+  "why": "A PID provider can't issue valid mdoc PIDs until the preview fixes the CBOR date and byte types and passes the conformance tests. It is High and not Blocker because the experimental mdoc issuer already works for testing and SD-JWT VC issuance is unaffected.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50117": {
   "rating": "high",
@@ -628,16 +635,20 @@
    "arf-pid-02"
   ],
   "note": "Production use of mdoc PIDs needs a supported feature.",
-  "why": "Preview features are not meant for production. mdoc PIDs need the feature marked as supported."
+  "why": "A PID provider that needs vendor support and stable APIs can't issue mdoc PIDs with a preview feature. It is High and not Blocker because the preview milestone comes first and SD-JWT VC issuance is unaffected.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50522": {
   "rating": "high",
   "basis": "security",
   "specs": [
-   "vci-3-5-mitigations",
-   "vci-4-1-1-tx-code"
+   "vci-3-5-mitigations"
   ],
-  "note": "Same tx_code gap as #47652."
+  "note": "Same tx_code gap as #47652.",
+  "why": "Without tx_code, anyone who gets hold of a pre-authorized offer link or QR code receives the credential, and OID4VCI asks for a mitigation. It is not a blocker because deployments can use the authorization code flow, which HAIP requires anyway.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50587": {
   "rating": "medium",
@@ -649,14 +660,13 @@
   "note": "Wallets are not registered clients, so pre-authorized offers need another client context."
  },
  "50643": {
-  "rating": "blocker",
-  "basis": "legal",
-  "specs": [
-   "arf-oia-12",
-   "vp-6-credential-sets",
-   "haip-5-dcql"
-  ],
-  "note": "Open: trust list checks and multi-credential DCQL. EUDI needs both."
+  "rating": "high",
+  "basis": "usable",
+  "specs": [],
+  "note": "Open: trust list checks, DCQL requests for several credentials and mdoc. The blocking gaps are tracked in their own items.",
+  "why": "A relying party such as a public authority portal can't run PID login in production while the verifier lacks trust list checks and combined requests. It is not a blocker because the blocking gaps are tracked in their own items, such as #50669 and #50667.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50657": {
   "rating": "blocker",
@@ -665,13 +675,18 @@
    "haip-5-dcql"
   ],
   "note": "Without it, any credential from a trusted issuer can sign in as any user.",
-  "why": "Login accepts any credential from a trusted issuer, even one of the wrong type. Someone could sign in to an account that isn't theirs."
+  "why": "Login accepts any credential from a trusted issuer, even one of the wrong type. Someone could sign in to an account that isn't theirs.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50658": {
   "rating": "medium",
   "basis": "usable",
   "specs": [],
-  "note": "A declined or failed wallet request should end the login with an error page."
+  "note": "A declined or failed wallet request should end the login with an error page.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50659": {
   "rating": "low",
@@ -679,7 +694,10 @@
   "specs": [
    "haip-5-x509-hash"
   ],
-  "note": "ES256 is the HAIP baseline. Other algorithms are optional."
+  "note": "ES256 is the HAIP baseline. Other algorithms are optional.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50660": {
   "rating": "low",
@@ -693,16 +711,21 @@
   "rating": "medium",
   "basis": "profile",
   "specs": [],
-  "note": "Some wallets send wallet_metadata by POST to get the request object."
+  "note": "Some wallets send wallet_metadata by POST to get the request object.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50663": {
   "rating": "medium",
   "basis": "profile",
   "specs": [
-   "vp-5-9-3-x509-san-dns",
-   "c1731-common-req-01-void"
+   "vp-5-9-3-x509-san-dns"
   ],
-  "note": "CIR 2026/1731 dropped the x509_hash requirement, so some wallets use x509_san_dns."
+  "note": "CIR 2026/1731 dropped the x509_hash requirement, so some wallets use x509_san_dns.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50665": {
   "rating": "blocker",
@@ -718,12 +741,12 @@
   "rating": "high",
   "basis": "legal",
   "specs": [
-   "c1731-ro-13-registration-cert",
-   "arf-rprc-19",
-   "vp-5-1-verifier-info"
+   "c1731-ro-13-registration-cert"
   ],
   "note": "CIR 2026/1731 puts the registration certificate into verifier_info.",
-  "why": "CIR 2026/1731 puts the registration certificate into verifier_info. It is High and not Blocker because member states may decide not to issue registration certificates."
+  "why": "CIR 2026/1731 puts the registration certificate into verifier_info. It is High and not Blocker because member states may decide not to issue registration certificates.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50667": {
   "rating": "blocker",
@@ -741,16 +764,20 @@
    "arf-oia-15b"
   ],
   "note": "Relying parties must check PID and attestation signatures against ETSI trusted lists.",
-  "why": "Relying parties must check credentials against the PID provider list. Copying its trust anchors by hand misses updates and withdrawn providers."
+  "why": "Relying parties must check credentials against the PID provider list. Copying its trust anchors by hand misses updates and withdrawn providers.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50670": {
   "rating": "medium",
   "basis": "usable",
   "specs": [
-   "arf-pid-02",
    "arf-oia-03b"
   ],
-  "note": "Every PID also exists as SD-JWT VC. mdoc matters for mDLs and attestations only issued as mdoc."
+  "note": "Every PID also exists as SD-JWT VC. mdoc matters for mDLs and attestations only issued as mdoc.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50816": {
   "rating": "medium",
@@ -758,13 +785,19 @@
   "specs": [
    "arf-pid-21"
   ],
-  "note": "PID providers must make every array entry selectively disclosable."
+  "note": "PID providers must make every array entry selectively disclosable.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50832": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Faster test setup. No effect on EUDI flows."
+  "note": "Faster test setup. No effect on EUDI flows.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "50891": {
   "rating": "blocker",
@@ -773,46 +806,58 @@
    "haip-9-3-1-1-no-preexisting"
   ],
   "note": "Issuers must serve unknown wallets. Registering each wallet as a client does not scale.",
-  "why": "Every certified wallet must be able to get credentials. Registering each wallet as a client at each issuer does not scale."
+  "why": "Every certified wallet must be able to get credentials. Registering each wallet as a client at each issuer does not scale.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51050": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Internal cleanup of the authorization details."
+  "note": "Internal cleanup of the authorization details.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51060": {
   "rating": "medium",
   "basis": "profile",
   "specs": [
-   "haip-5-dcql",
-   "haip-5-1-direct-post-jwt"
+   "haip-5-dcql"
   ],
-  "note": "HAIP conformance tests find verifier interop gaps. It is test work."
+  "note": "HAIP conformance tests find verifier interop gaps. It is test work.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51111": {
   "rating": "high",
   "basis": "security",
-  "specs": [
-   "abca-7-1-trusted-attester"
-  ],
+  "specs": [],
   "note": "A captured PoP JWT can be replayed in another token request.",
-  "why": "A captured PoP JWT can be replayed. It is High and not Blocker because an attacker also needs a second valid grant."
+  "why": "A captured PoP JWT can be replayed. It is High and not Blocker because an attacker also needs a second valid grant.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51480": {
   "rating": "medium",
   "basis": "usable",
   "specs": [],
-  "note": "Assigning the credential to each user gets in the way of issuing it to everyone."
+  "note": "Assigning the credential to each user gets in the way of issuing it to everyone.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51575": {
   "rating": "medium",
   "basis": "profile",
   "specs": [
-   "haip-4-dpop",
-   "haip-4-4-1-client-auth-required"
+   "haip-4-dpop"
   ],
-  "note": "HAIP wallets combine DPoP with attestation client authentication."
+  "note": "HAIP wallets combine DPoP with attestation client authentication.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51576": {
   "rating": "medium",
@@ -820,45 +865,61 @@
   "specs": [
    "haip-4-4-1-client-auth-required"
   ],
-  "note": "Wallets read the supported attestation algorithms from metadata."
+  "note": "Wallets read the supported attestation algorithms from metadata.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51578": {
   "rating": "medium",
   "basis": "security",
   "specs": [
-   "abca-7-1-trusted-attester",
-   "abca-7-5-client-id-match"
+   "abca-7-1-trusted-attester"
   ],
-  "note": "Stricter checks on attestation and PoP JWTs."
+  "note": "Stricter checks on attestation and PoP JWTs.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "51830": {
   "rating": "medium",
   "basis": "usable",
   "specs": [
-   "arfm-3-10-authentic-sources",
-   "arf-qtspas-05"
+   "arfm-3-10-authentic-sources"
   ],
-  "note": "Many credentials attest data stored outside Keycloak."
+  "note": "Many credentials attest data stored outside Keycloak.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52075": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Module restructuring with no functional change."
+  "note": "Module restructuring with no functional change.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52269": {
-  "rating": "medium",
+  "rating": "high",
   "basis": "legal",
   "specs": [
    "arf-pid-02"
   ],
-  "note": "Wrong CBOR types make mdoc credentials invalid."
+  "note": "Wrong CBOR types make mdoc credentials invalid.",
+  "why": "An mDL issuer writes the portrait as text, driving_privileges as a string and dates without the ISO date tags, so the mandatory elements don't match the mdoc data model. It is High and not Blocker because SD-JWT VC credentials are unaffected and mdoc issuance is still experimental.",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52380": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Refresh token tuning."
+  "note": "Refresh token tuning.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52508": {
   "rating": "medium",
@@ -867,19 +928,24 @@
   "note": "Headers leak only in DEBUG logs, and a replay needs a second grant."
  },
  "52509": {
-  "rating": "high",
+  "rating": "medium",
   "basis": "security",
   "specs": [
    "arf-issu-35b"
   ],
   "note": "With debug logging on, logs contain pre-authorized codes and personal data from credentials.",
-  "why": "Debug logs can contain personal data and usable codes. It is High and not Blocker because debug logging is off by default."
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52517": {
   "rating": "low",
   "basis": "profile",
   "specs": [],
-  "note": "The HAIP rule applies to wallets. Accepting an extra trust anchor is lenient."
+  "note": "The HAIP rule applies to wallets. Accepting an extra trust anchor is lenient.",
+  "why": "",
+  "checked": "2026-11-29T06:44:45Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52663": {
   "rating": "medium",

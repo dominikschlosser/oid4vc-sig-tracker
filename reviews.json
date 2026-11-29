@@ -4317,5 +4317,308 @@
   "notes": [],
   "discussed": "",
   "date": "2026-11-28"
+ },
+ "55280": {
+  "verdict": "approve",
+  "headline": "EC and EdDSA key providers now honour a configured `kid`, matching RSA.",
+  "summary": "The PR lets `ecdsa-generated`, `ecdh-generated` and `eddsa-generated` use a `kid` from the component configuration, with the public key thumbprint as fallback. The change is one line in each base class and copies `AbstractRsaKeyProvider` and `JavaKeystoreKeyProvider` exactly. Components without a `kid` entry keep their derived key ID after upgrade. Tests cover a custom `kid` for all three providers, the derived default for ECDSA and EdDSA, and the kept `kid` after an ECDSA curve change.",
+  "eudi": "Issuers can now give their ES256 signing key and their ECDH encryption key a stable, chosen `kid`. The realm JWKS that wallets and verifiers fetch can then keep the same key IDs across environments and realm imports.",
+  "good": [
+   "The new code is the same single fallback line that the RSA and Java keystore providers already use.",
+   "Components without `kid` keep the derived key ID, so the change is backwards compatible.",
+   "The tests check the derived default against `KeyUtils.createKeyId` and pin the behaviour of keeping the key ID on curve change."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/keys/AbstractEcKeyProvider.java",
+    "line": 66,
+    "title": "A regenerated key keeps the configured `kid`.",
+    "impact": "When an admin changes the curve of a generated EC or EdDSA key that has a custom `kid`, verifiers that cached the realm JWKS by `kid` can reject new signatures until they refetch.",
+    "detail": "`AbstractGeneratedEcKeyProviderFactory.validateConfiguration` and `GeneratedEddsaKeyProviderFactory.validateConfiguration` generate a new key pair when the curve changes, and they leave `kid` in the configuration. The new key is then published under the old `kid`, and for ECDSA that `kid` then names a key with a different algorithm. With a derived key ID the same change yields a new `kid`, and the existing `changeCurve` tests assert exactly that. The comment in `AbstractCredentialSigner.getSigner` already states that key IDs have to be immutable and warns about different keys being exposed under the same ID. The provider configuration gives the admin no hint of this. `StripSecretsUtils.stripComponentConfigMap` removes the undeclared `kid` from the component that the Admin REST API returns, and `RepresentationToModel.updateComponent` skips it on update, so the `kid` can neither be seen nor cleared there. The author calls keeping the `kid` deliberate and points to RSA. `AbstractGeneratedRsaKeyProviderFactory` has the same gap on a key size change, so consistency copies the gap rather than justifying it. The new `customKid` test now pins this behaviour for ECDSA. The PR is no worse than the existing RSA path, so this can wait.",
+    "fix": "In a later PR, decide this once for RSA, EC and EdDSA. Either drop the configured `kid` when the key is regenerated or document that the admin must recreate the component to get a new key ID.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -63,7 +63,7 @@ public abstract class AbstractEcKeyProvider implements KeyProvider {"
+     ],
+     [
+      " ",
+      63,
+      63,
+      "        key.setProviderId(model.getId());"
+     ],
+     [
+      " ",
+      64,
+      64,
+      "        key.setProviderPriority(model.get(\"priority\", 0l));"
+     ],
+     [
+      " ",
+      65,
+      65,
+      ""
+     ],
+     [
+      "-",
+      66,
+      null,
+      "        key.setKid(KeyUtils.createKeyId(keyPair.getPublic()));"
+     ],
+     [
+      "+",
+      null,
+      66,
+      "        key.setKid(model.get(Attributes.KID_KEY) != null ? model.get(Attributes.KID_KEY) : KeyUtils.createKeyId(keyPair.getPublic()));"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the test coverage sentence in the summary, because the ECDH test only adds the custom `kid` case and not the derived default.",
+    "Narrowed the first good point from all asymmetric providers to the RSA and Java keystore providers, because `GeneratedMlDsaKeyProvider` still always derives the key ID.",
+    "Widened the followup from ECDSA to EC and EdDSA, because `GeneratedEddsaKeyProviderFactory` and the ECDH factory regenerate keys on a curve change in the same way.",
+    "Added to the followup that the component API neither shows nor clears the `kid`, because `StripSecretsUtils.stripComponentConfigMap` and `RepresentationToModel.updateComponent` both drop undeclared keys.",
+    "Replaced the OpenID Connect Core citation in the followup with the comment in `AbstractCredentialSigner.getSigner`, because the spec section could not be read here and the repository comment makes the same point."
+   ]
+  },
+  "sha": "2f52f32e852ead34a97a342588370c231238e89f",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-11-29"
+ },
+ "55427": {
+  "verdict": "approve",
+  "headline": "Correct fix that keeps a future-dated assertion's `jti` stored for its whole acceptance window.",
+  "summary": "The PR extends how long `AbstractBaseJWTValidator` keeps an assertion `jti` in the single-use store, to `min(exp, max(now, iat) + maxExp) - now + 1` seconds when `iat` is present and `exp - now + 1` seconds without `iat`. The entry now outlives the last second the assertion is accepted, including when `iat` is ahead of the server clock within the allowed skew. For any positive `maxExp` the acceptance checks give the same results as before, so no client sees a new rejection. The regression test fails on the old code because it turns on the cache time offset, and it has enough margin to survive a clock tick between the test and the server.",
+  "eudi": "Issuers and verifiers built on Keycloak that authenticate clients with `private_key_jwt` or accept JWT authorization grants now keep the `jti` for the full validity window, as RFC 7523 section 3 describes. The PR changes no OpenID4VCI, OpenID4VP or HAIP specific files.",
+  "good": [
+   "The fix sits in the shared base validator, so the JWT authorization grant, the IDJWT grant and signed JWT client authentication all get it.",
+   "For past-dated assertions the only change is one extra second of retention. That second also stops a lifespan of 0 from reaching `putIfAbsent`, which throws on it, when an assertion without `iat` is used in the second of its `exp`.",
+   "The test calls `enableForCaches()`, so it really expires the store entry under the offset and fails on the unfixed code."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The summary now says that the lifespan formula applies when `iat` is present and gives `exp - now + 1` for the case without `iat`, because the draft's formula covered only one branch of `validateTokenActive`.",
+    "The second good point now names the lifespan 0 case, because the `+ 1` turns an `IllegalArgumentException` from `putIfAbsent` into an accepted assertion there and the draft did not mention it."
+   ]
+  },
+  "sha": "93eddcf20c0d94aa1f462cc89c35993539bb8e86",
+  "notes": [],
+  "discussed": "2026-11-25T07:13:49Z",
+  "date": "2026-11-29"
+ },
+ "55345": {
+  "verdict": "approve",
+  "headline": "Multiple resource indicators are enforced consistently across endpoints and grants.",
+  "summary": "The PR lets the `resource` parameter repeat at the authorization, PAR and token endpoints. It restricts `aud` to all requested values and allows a subset at the token endpoint. The device endpoint, authorization requests that return an access token and the pre-authorized code grant now reject repeated values, and oversized values are rejected instead of dropped. The earlier review rounds were worked through carefully, and I found nothing that must change before merge.",
+  "eudi": "Credential issuance only changes when the experimental `resource-indicators` feature is enabled. With it enabled, the only `resource` an OID4VCI authorization code request can carry is the credential endpoint URL, not the Credential Issuer identifier that wallets are told to send.",
+  "good": [
+   "The device endpoint, authorization requests that return an access token and the pre-authorized code grant now reject repeated `resource` values.",
+   "An oversized `resource` is now rejected instead of dropped, which closes a way to lose the audience restriction.",
+   "Refresh keeps all granted resources in the refresh token and resolves only the requested subset, including for offline tokens."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/resourceindicators/ResourceIndicatorsPostProcessorFactory.java",
+    "line": 29,
+    "title": "OID4VCI requests cannot use the Credential Issuer identifier as `resource`.",
+    "impact": "A server that enables `resource-indicators` for MCP also enables it for credential issuance, and a wallet that follows OpenID4VCI 1.0 then fails at the token endpoint after the user has logged in.",
+    "detail": "The new order makes `ResourceIndicatorsPostProcessor` run after `OID4VCITokenPostProcessor`, which has already set `aud` to the credential endpoint only. The metadata from `OID4VCIssuerWellKnownProvider` lists `authorization_servers`, so OpenID4VCI 1.0 Section 5.1.2 recommends that the wallet sends the Credential Issuer identifier, which is the realm issuer URL, as `resource`. That value never matches the credential endpoint audience, so the code exchange returns `invalid_target`. `OID4VCResourceIndicatorsTest` accepts the credential endpoint URL and rejects two unrelated resources by design, so that no token gets an audience that was not requested. That reason holds for other APIs. The Credential Issuer identifier names the same issuer as the credential endpoint, and no test sends it. On `main` both processors had order 0, so the outcome depended on an undefined order, and the issuer URL resolved only if an admin had added it as an audience. The default setup is therefore no worse than before.",
+    "fix": "In a later PR, accept the Credential Issuer identifier as a resource when an OID4VC scope is requested, and keep the credential endpoint as the audience. Add a test that sends the realm issuer URL as `resource`.",
+    "context": [
+     [
+      "+",
+      null,
+      24,
+      "    @Override"
+     ],
+     [
+      "+",
+      null,
+      25,
+      "    public int order() {"
+     ],
+     [
+      "+",
+      null,
+      26,
+      "        // the processors with a higher order run first. This one runs after the ones with the default order, so that"
+     ],
+     [
+      "+",
+      null,
+      27,
+      "        // the resources are resolved against the audience that the other processors may have restricted (e.g. OID4VCI)"
+     ],
+     [
+      "+",
+      null,
+      28,
+      "        // and none of them replaces the audience afterwards."
+     ],
+     [
+      "+",
+      null,
+      29,
+      "        return -1;"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I narrowed the third summary sentence to the places that reject repeated values, because token exchange and UMA accept them without applying them, as the guide documents.",
+    "I narrowed the first good point for the same reason.",
+    "I corrected the test sentence in the finding, because `OID4VCResourceIndicatorsTest` also rejects two other resources by design, and I added why that reason does not cover the Credential Issuer identifier."
+   ]
+  },
+  "sha": "b9a0b2c45049424155626a4074f82c13d2ddd0d4",
+  "notes": [],
+  "discussed": "2026-11-21T13:18:50Z",
+  "date": "2026-11-29"
+ },
+ "55343": {
+  "verdict": "approve",
+  "headline": "The device grant now applies the client PKCE setting at the token endpoint.",
+  "summary": "The PR adds the same `PkceUtils.checkPKCEParams` call to `DeviceGrantType.process` that f2326fc9 added to `AuthorizationCodeGrantType`. The device code is now rejected with `invalid_grant` when the client PKCE setting was tightened while the code was in flight. `DeviceEndpoint` runs the same `PkceUtils.checkPKCEParams` through `AuthorizationEndpointChecker`, and `OAuth2DeviceCodeModel` keeps null values as null, so a code minted under an unchanged client setting always passes the new check. I found nothing that must change.",
+  "eudi": "No direct effect on EUDI flows. OpenID4VCI issuance uses the authorization code or pre-authorized code grants, not the device grant.",
+  "good": [
+   "The check is placed after the pending and denied checks and before verifier validation, with the same error code, reason and event as the code grant.",
+   "Relaxing the client setting from S256 to off still accepts codes in flight, because the path for clients without enforced PKCE still verifies the stored challenge.",
+   "The tests cover the happy path and both tightening cases. Without the new check, both tightening tests would get 200, so they guard the fix."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "8be7e41ee3379c1c9890295b024a9ac7afa8e827",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-11-29"
+ },
+ "55395": {
+  "verdict": "approve",
+  "headline": "ML-DSA keys load from JKS, PKCS12 and BCFKS keystores and normalise to BouncyCastle.",
+  "summary": "The PR adds `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87` keys to the Java keystore key provider, behind the `OAUTH_ML_DSA` feature and off in FIPS mode. A key that the JVM decodes with the generic `ML-DSA` name is re-encoded through the BouncyCastle `KeyFactory`, and then both keys are checked against the configured algorithm. The change is small and fails loudly on a mismatch. I found nothing that must change before merge.",
+  "eudi": "Issuers that keep their keys in a keystore can publish ML-DSA keys as AKP JWKs in the realm JWKS. The `services` signature provider list has no ML-DSA entry, so this PR alone does not make Keycloak sign tokens or credentials with these keys.",
+  "good": [
+   "The conversion runs only when OpenJDK returns the generic `ML-DSA` name. Both keys are then checked against the configured algorithm, so a wrong key size fails at validation rather than at signing time.",
+   "Keystore loading still uses the default JCA provider, so existing PKCS12 stores with a separate key password and SunJCE secret keys keep working.",
+   "The tests cover all three ML-DSA sizes and all three keystore formats, and they check the AKP JWK export."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "tests/base/src/test/java/org/keycloak/tests/keys/JavaKeystoreKeyProviderTest.java",
+    "line": 308,
+    "title": "The ML-DSA test checks algorithm names only and never uses an OpenJDK generated key.",
+    "impact": "An admin who builds the keystore with JDK `keytool` gets a private key encoding that no test loads, so a parsing break in the BouncyCastle conversion would first show as an error when the admin creates the key provider.",
+    "detail": "The RSA and EC branches compare the published public key with the generated one. The `MLDSA` branch only checks `getAlgorithm()` and the JWK `kty` and `alg`. It does not compare the JWK `pub` value with the certificate key, and it does no sign and verify round trip. The fixtures come from `CryptoIntegration.getProvider().getKeyPairGen(...)`, so they are BouncyCastle keys in the BouncyCastle encoding. On a JVM with native ML-DSA the PKCS12 and JKS fixtures can reach the conversion at `JavaKeystoreKeyProvider.java` line 229, but only with that encoding. On a JDK without native ML-DSA the conversion never runs. No fixture uses a key from OpenJDK's default provider or `keytool`, which is the case the description calls tricky. A failure would be loud at component validation, so this can wait for a later PR.",
+    "fix": "Add a fixture whose key pair comes from `KeyPairGenerator.getInstance(algorithm)` with the JDK provider, skipped when the JDK has no ML-DSA. Compare the JWK `pub` with the certificate public key. In the run on server block, sign and verify a payload with the loaded keys through the BouncyCastle provider.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -262,6 +305,22 @@ public class JavaKeystoreKeyProviderTest {"
+     ],
+     [
+      " ",
+      262,
+      305,
+      "                assertEquals(KeyType.OKP, key.getType());"
+     ],
+     [
+      " ",
+      263,
+      306,
+      "                assertEquals(keyAlgorithm, key.getAlgorithm());"
+     ],
+     [
+      " ",
+      264,
+      307,
+      "            }"
+     ],
+     [
+      "+",
+      null,
+      308,
+      "            case MLDSA -> {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "c7133078783",
+    "status": "fixed",
+    "point": "The reviewer asked whether JWK export through `AKPUtils` would be verified, since issue 50679 asks for it.",
+    "answer": "The test now fetches the realm JWKS and checks that the keystore key appears as an AKP JWK with the expected `alg`, in `JavaKeystoreKeyProviderTest.java` lines 320 to 322. The export goes through `JWKBuilder.akp`, which calls `AKPUtils.toEncodedPub`.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "lhanusov"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55395#issuecomment-7133078783",
+    "date": "2026-11-24",
+    "last": 7133078783
+   },
+   {
+    "ref": "r6040179881",
+    "status": "fixed",
+    "point": "The reviewer asked whether the JWK export check is in scope or a follow up.",
+    "answer": "The author added the check in this PR. `JavaKeystoreKeyProviderTest.java` lines 320 to 322 assert the AKP `kty` and the `alg` of the exported key. A comparison of the `pub` value would still be useful, and I listed it as a follow up.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "lhanusov"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55395#pullrequestreview-6040179881",
+    "date": "2026-11-24",
+    "last": 6040179881
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I rewrote the impact of the test finding, because a `KeyFactory` conversion cannot silently change the key material, and the real gap is that no test loads a keystore made with JDK `keytool`.",
+    "I added to the detail of the test finding that the PKCS12 and JKS fixtures can reach the conversion branch on a JVM with native ML-DSA, and that a failure would be loud at component validation, which is why it stays a follow up."
+   ]
+  },
+  "sha": "34985468f11e40760c26d2400e7f654d3d054807",
+  "notes": [],
+  "discussed": "2026-11-25T14:15:34Z",
+  "date": "2026-11-29"
  }
 }
