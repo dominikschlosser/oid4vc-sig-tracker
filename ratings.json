@@ -951,7 +951,10 @@
   "rating": "medium",
   "basis": "usable",
   "specs": [],
-  "note": "Open: the impersonation fix and tx_code for offers created by REST."
+  "note": "The REST endpoint for credential offers is still experimental and not defined by OpenID4VCI. The impersonation fix and tx_code for offers created by REST are still open.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52766": {
   "rating": "blocker",
@@ -965,18 +968,24 @@
   "why": "Real wallet attestations carry their key in an x5c chain, often without a kid. Without this, ABCA only knows keys registered by hand, so PID and attestation providers can't check attestations from real wallets, and the ETSI lists of #48106 can't be used for client attestations."
  },
  "52786": {
-  "rating": "medium",
+  "rating": "low",
   "basis": "legal",
   "specs": [
    "etsi-4723-cred-req-proc-4-6-2-1-02"
   ],
-  "note": "ETSI requires the proof key at attested_keys[0]. Any attested key is still bound today."
+  "note": "PR #53476 added the vc.key_attestation.proof_key_index option, which requires the proof key at a fixed position in attested_keys. This issue looks done, and the remaining kid and batch gaps are tracked in #54634.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "52928": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Admin mappers can override reserved mdoc claims."
+  "note": "Admin mappers can override reserved mdoc claims.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "53956": {
   "rating": "low",
@@ -984,7 +993,10 @@
   "specs": [
    "arfm-3-10-authentic-sources"
   ],
-  "note": "One mapper for one data source. The generic external source matters more."
+  "note": "A GraphQL mapper serves only one kind of external data source. A generic way to load claims from external systems matters more to issuers.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "53968": {
   "rating": "medium",
@@ -992,13 +1004,19 @@
   "specs": [
    "arfm-3-10-authentic-sources"
   ],
-  "note": "Offers can point to external data, so issuers can issue credentials for one transaction."
+  "note": "Offers can point to external data, so issuers can issue credentials for one transaction.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54094": {
   "rating": "low",
   "basis": "hygiene",
   "specs": [],
-  "note": "Tracks whether issued credentials were delivered."
+  "note": "This issue marks issued credentials as delivered once the wallet receives them. It helps admins and does not change issuance.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54512": {
   "rating": "medium",
@@ -1006,16 +1024,21 @@
   "specs": [
    "vci-12-2-4-display"
   ],
-  "note": "Wallets show the issuer name and logo from metadata."
+  "note": "Wallets show the issuer name and logo from metadata.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54515": {
   "rating": "medium",
   "basis": "usable",
   "specs": [
-   "vci-12-3-anonymous-preauth",
-   "vci-6-1-preauth-client-auth-optional"
+   "vci-12-3-anonymous-preauth"
   ],
-  "note": "Helps wallets without client authentication in pre-authorized flows. HAIP wallets always authenticate."
+  "note": "Anonymous access lets wallets without client authentication redeem pre-authorized offers. HAIP wallets always authenticate.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54561": {
   "rating": "high",
@@ -1024,7 +1047,9 @@
    "arfm-6664-signing-cert-revocation"
   ],
   "note": "Keycloak keeps trusting a revoked issuer or wallet provider certificate in x5c chains.",
-  "why": "After an issuer's signing key leaks and its certificate is revoked, the verifier still accepts PIDs forged with it, and key attestations of a revoked wallet solution still get credentials. It is not a blocker because it needs a key compromise first, and dropping the provider from the trusted list stops the whole provider."
+  "why": "After an issuer's signing key leaks and its certificate is revoked, the verifier still accepts PIDs forged with it, and key attestations of a revoked wallet solution still get credentials. It is not a blocker because it needs a key compromise first, and dropping the provider from the trusted list stops the whole provider.",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54562": {
   "rating": "medium",
@@ -1032,7 +1057,10 @@
   "specs": [
    "arf-oia-15b"
   ],
-  "note": "Relying parties can load one list of lists to trust PID providers of all member states."
+  "note": "Relying parties can load one list of lists to trust PID providers of all member states.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "53894": {
   "rating": "low",
@@ -1046,8 +1074,10 @@
   "specs": [
    "vci-3-5-mitigations"
   ],
-  "note": "Restores tx_code for pre-authorized offers.",
-  "why": "Without tx_code, anyone who gets hold of a pre-authorized offer link or QR code receives the credential, and OID4VCI asks for a mitigation. It is not a blocker because deployments can use the authorization code flow, which HAIP requires anyway."
+  "note": "This PR restores tx_code for pre-authorized offers. Keycloak had removed it.",
+  "why": "Without tx_code, anyone who gets hold of a pre-authorized offer link or QR code receives the credential, and OID4VCI asks for a mitigation. It is not a blocker because deployments can use the authorization code flow, which HAIP requires anyway.",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54634": {
   "rating": "high",
@@ -1056,7 +1086,9 @@
    "c2979-tr-ka-6"
   ],
   "note": "Keycloak rejects JWT proofs whose kid gives the position of the attested key, as the EUDI reference wallet sends them. With several attested keys it also issues only one credential instead of a batch.",
-  "why": "A PID or attestation provider that requires key attestations can't issue to wallets built on the EUDI reference wallet when they use the jwt proof type. It is High and not Blocker because wallets can use the attestation proof type, which already works, or send the key as jwk."
+  "why": "A PID or attestation provider that requires key attestations can't issue to wallets built on the EUDI reference wallet when they use the jwt proof type. It is High and not Blocker because wallets can use the attestation proof type, which already works, or send the key as jwk.",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54683": {
   "rating": "medium",
@@ -1065,7 +1097,9 @@
    "abca-7-1-trusted-attester"
   ],
   "note": "ABCA attestations without x5c fall back to a kid lookup, so a key from another configured JWKS provider can bypass a client's X.509 trust policy. An attacker would need the signing key of another configured attester.",
-  "why": ""
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "54786": {
   "rating": "low",
@@ -1081,7 +1115,9 @@
    "arf-issu-22"
   ],
   "note": "The German sandbox wallet rejects signed issuer metadata whose x5c chain ends in a trust anchor that is not self-signed. Admins can avoid this by leaving the anchor out of the configured certificate chain.",
-  "why": ""
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "55380": {
   "rating": "low",
@@ -1104,7 +1140,9 @@
   "basis": "hygiene",
   "specs": [],
   "note": "This PR adds the forgot password flow to an upgrade note about email verification. It does not touch OpenID4VC issuance or presentation.",
-  "why": ""
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "55578": {
   "rating": "medium",
@@ -1113,20 +1151,27 @@
    "haip-5-dcql"
   ],
   "note": "Keycloak's OID4VP identity provider can't send DCQL claim_sets, so a relying party can't mark PID claims as optional when only some member states issue them. It can still request the mandatory PID claims.",
-  "why": ""
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "55579": {
   "rating": "low",
   "basis": "usable",
   "specs": [],
   "note": "This issue asks for an advanced setting to edit the DCQL query that the OID4VP identity provider generates. The stated use is non-standard properties for specialized wallets.",
-  "why": ""
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "55595": {
   "rating": "medium",
   "basis": "security",
   "specs": [],
-  "note": "Keycloak still decrypts inbound JWE with RSA1_5, which is open to padding oracle attacks on the realm key."
+  "note": "Keycloak still decrypts inbound JWE with RSA1_5, which is open to padding oracle attacks on the realm key.",
+  "why": "",
+  "checked": "2026-11-30T06:42:21Z",
+  "rules": "7ba2d79152a94c62"
  },
  "55177": {
   "rating": "none",
@@ -1179,7 +1224,7 @@
   "specs": [],
   "note": "This PR accepts several resource parameters in one request, also for the pre-authorized code grant. A wallet needs only one resource value to reach one credential issuer.",
   "why": "",
-  "checked": "2026-11-27T15:16:43Z",
+  "checked": "2026-11-30T06:42:21Z",
   "rules": "7ba2d79152a94c62"
  },
  "55356": {
@@ -1293,7 +1338,7 @@
   "specs": [],
   "note": "This PR fixes the HTTPS truststore type for inbound TLS client certificates. EUDI issuer and verifier flows do not depend on it.",
   "why": "",
-  "checked": "2026-11-28T06:38:56Z",
+  "checked": "2026-11-30T06:42:21Z",
   "rules": "7ba2d79152a94c62"
  },
  "55627": {
@@ -1303,6 +1348,15 @@
   "note": "The Jackson 3 migration is an internal refactoring. It also touches token and key handling, but EUDI flows don't wait for it.",
   "why": "",
   "checked": "2026-11-28T06:38:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55653": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "Keycloak's JWSInput accepts several base64url encodings of the same JWS signature, so one signed token can be presented as many different strings. Forging a token still needs the signing key, so only checks keyed on the token string are affected.",
+  "why": "",
+  "checked": "2026-11-30T06:39:45Z",
   "rules": "7ba2d79152a94c62"
  }
 }

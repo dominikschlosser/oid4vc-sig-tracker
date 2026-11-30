@@ -4425,59 +4425,59 @@
  },
  "55345": {
   "verdict": "approve",
-  "headline": "Multiple resource indicators are enforced consistently across endpoints and grants.",
-  "summary": "The PR lets the `resource` parameter repeat at the authorization, PAR and token endpoints. It restricts `aud` to all requested values and allows a subset at the token endpoint. The device endpoint, authorization requests that return an access token and the pre-authorized code grant now reject repeated values, and oversized values are rejected instead of dropped. The earlier review rounds were worked through carefully, and I found nothing that must change before merge.",
-  "eudi": "Credential issuance only changes when the experimental `resource-indicators` feature is enabled. With it enabled, the only `resource` an OID4VCI authorization code request can carry is the credential endpoint URL, not the Credential Issuer identifier that wallets are told to send.",
+  "headline": "Multiple RFC 8707 resource values work at the authorization, PAR and token endpoints.",
+  "summary": "The PR lets the experimental `resource-indicators` feature accept the `resource` parameter more than once at the authorization, PAR and token endpoints. The `aud` claim is restricted to all requested values, and token requests may narrow to a subset. Implicit `token` responses, device authorization and the pre-authorized code grant keep rejecting repeated values, and an oversized `resource` is now rejected instead of silently dropped. I traced the parser, PAR storage, request object, post processor ordering, offline refresh and CIMD enforcement paths and found nothing that must change before merge.",
+  "eudi": "For OID4VCI the credential access token stays restricted to the credential endpoint because the resource post processor now runs last and skips the credential endpoint as a client ID. A wallet that sends the Credential Issuer Identifier as `resource` in the authorization code flow is now always rejected when both features are enabled, which is a small follow-up for deployments that enable the experimental feature next to OID4VCI.",
   "good": [
-   "The device endpoint, authorization requests that return an access token and the pre-authorized code grant now reject repeated `resource` values.",
-   "An oversized `resource` is now rejected instead of dropped, which closes a way to lose the audience restriction.",
-   "Refresh keeps all granted resources in the refresh token and resolves only the requested subset, including for offline tokens."
+   "The fail closed link between CIMD pre authorization and the enforcement on the parsed request closes the ACR based bypass without new persisted state.",
+   "Repeated values are rejected for implicit `token` responses, device authorization and the pre-authorized code grant, also when they come in a request object.",
+   "Refresh keeps all originally granted resources in the refresh token, but only the requested subset must resolve, so narrowing the scope works."
   ],
   "findings": [
    {
     "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/protocol/oidc/resourceindicators/ResourceIndicatorsPostProcessorFactory.java",
-    "line": 29,
-    "title": "OID4VCI requests cannot use the Credential Issuer identifier as `resource`.",
-    "impact": "A server that enables `resource-indicators` for MCP also enables it for credential issuance, and a wallet that follows OpenID4VCI 1.0 then fails at the token endpoint after the user has logged in.",
-    "detail": "The new order makes `ResourceIndicatorsPostProcessor` run after `OID4VCITokenPostProcessor`, which has already set `aud` to the credential endpoint only. The metadata from `OID4VCIssuerWellKnownProvider` lists `authorization_servers`, so OpenID4VCI 1.0 Section 5.1.2 recommends that the wallet sends the Credential Issuer identifier, which is the realm issuer URL, as `resource`. That value never matches the credential endpoint audience, so the code exchange returns `invalid_target`. `OID4VCResourceIndicatorsTest` accepts the credential endpoint URL and rejects two unrelated resources by design, so that no token gets an audience that was not requested. That reason holds for other APIs. The Credential Issuer identifier names the same issuer as the credential endpoint, and no test sends it. On `main` both processors had order 0, so the outcome depended on an undefined order, and the issuer URL resolved only if an admin had added it as an audience. The default setup is therefore no worse than before.",
-    "fix": "In a later PR, accept the Credential Issuer identifier as a resource when an OID4VC scope is requested, and keep the credential endpoint as the audience. Add a test that sends the realm issuer URL as `resource`.",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/resourceindicators/ResourceIndicatorsPostProcessor.java",
+    "line": 124,
+    "title": "Only the credential endpoint is accepted as `resource` for a credential scope, not the Credential Issuer Identifier.",
+    "impact": "A wallet that follows the OID4VCI recommendation and sends `resource` with the issuer identifier gets `invalid_target` at the token endpoint when both `resource-indicators` and `oid4vc-vci` are enabled.",
+    "detail": "OpenID4VCI 1.0 recommends a `resource` parameter whose value is the Credential Issuer Identifier when the issuer metadata lists `authorization_servers`. Keycloak always publishes `authorization_servers` in `OID4VCIssuerWellKnownProvider`. After `OID4VCITokenPostProcessor` sets the audience to the credential endpoint, this processor can only resolve a `resource` equal to that endpoint, so the issuer identifier never resolves. The author rejects every other resource on purpose, so that no token is issued for an audience that was not requested. That reason does not hold for the issuer identifier, because the credential endpoint is an endpoint of that issuer, so the restricted token is still a token for the issuer the wallet named. On `main` the request also failed by default. An admin could make it pass there with an audience mapper for the issuer identifier, but only when the order of the two processors happened to favour it. The new order removes that workaround, and `testResourcesOtherThanCredentialEndpointRejected` and `testCredentialEndpointAsResource` in `OID4VCResourceIndicatorsTest` pin the credential endpoint as the only accepted value. Both features are off by default, so this can wait.",
+    "fix": "In a later PR, treat the Credential Issuer Identifier of the realm as resolving to the credential endpoint audience when a credential scope is granted, and add a test for it.",
     "context": [
      [
-      "+",
-      null,
-      24,
-      "    @Override"
+      " ",
+      93,
+      119,
+      "            }"
+     ],
+     [
+      " ",
+      94,
+      120,
+      "        }"
+     ],
+     [
+      " ",
+      95,
+      121,
+      "        return null;"
+     ],
+     [
+      " ",
+      96,
+      122,
+      "    }"
+     ],
+     [
+      " ",
+      97,
+      123,
+      ""
      ],
      [
       "+",
       null,
-      25,
-      "    public int order() {"
-     ],
-     [
-      "+",
-      null,
-      26,
-      "        // the processors with a higher order run first. This one runs after the ones with the default order, so that"
-     ],
-     [
-      "+",
-      null,
-      27,
-      "        // the resources are resolved against the audience that the other processors may have restricted (e.g. OID4VCI)"
-     ],
-     [
-      "+",
-      null,
-      28,
-      "        // and none of them replaces the audience afterwards."
-     ],
-     [
-      "+",
-      null,
-      29,
-      "        return -1;"
+      124,
+      "    private String getClientResourceUrl(String audience) {"
      ]
     ]
    }
@@ -4489,15 +4489,17 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I narrowed the third summary sentence to the places that reject repeated values, because token exchange and UMA accept them without applying them, as the guide documents.",
-    "I narrowed the first good point for the same reason.",
-    "I corrected the test sentence in the finding, because `OID4VCResourceIndicatorsTest` also rejects two other resources by design, and I added why that reason does not cover the Credential Issuer identifier."
+    "I shortened the summary from six sentences to four because the format allows at most four, which dropped the sentence on token exchange and UMA.",
+    "I added to the followup why the author's reason for rejecting other resources does not hold for the Credential Issuer Identifier, because the author calls that rejection deliberate.",
+    "I removed the section number from the OpenID4VCI reference in the followup because I could not open the specification here to confirm it.",
+    "I named `testResourcesOtherThanCredentialEndpointRejected` next to `testCredentialEndpointAsResource` in the followup, because only the two tests together pin the credential endpoint as the only accepted value.",
+    "I limited the rejection in the EUDI note to the authorization code flow, because the pre-authorized code grant ignores a single `resource` instead of rejecting it."
    ]
   },
-  "sha": "b9a0b2c45049424155626a4074f82c13d2ddd0d4",
+  "sha": "4966aef49c1875f7dcb1c1046cc3a0318cf5e80f",
   "notes": [],
-  "discussed": "2026-11-21T13:18:50Z",
-  "date": "2026-11-29"
+  "discussed": "2026-11-30T05:37:47Z",
+  "date": "2026-11-30"
  },
  "55343": {
   "verdict": "approve",
@@ -4620,5 +4622,401 @@
   "notes": [],
   "discussed": "2026-11-25T14:15:34Z",
   "date": "2026-11-29"
+ },
+ "55501": {
+  "verdict": "approve",
+  "headline": "Correct fix that keeps a custom truststore type when a PEM server certificate is set.",
+  "summary": "The PR limits the PEM server certificate precedence check in `filterOtherStoreType` to the key store role. Before this change, a PEM server certificate dropped `trust-store.other.type` while `trust-store.other.path` and `trust-store.other.password` were still mapped, so a JCEKS or BCFKS truststore got a path but no type. The new check matches the role gate that `dispatchStoreFile` and `dispatchStoreProperty` already use, and both HTTPS and management call sites now pass the role explicitly. I found nothing that must change.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. It helps deployments that use a PEM server certificate and keep their mTLS client CA anchors in a JCEKS or BCFKS truststore.",
+  "good": [
+   "The fix makes `filterOtherStoreType` use the same `StoreRole.KEY_STORE` gate as the file and password dispatchers, so the path, password and type of one store can no longer disagree.",
+   "Passing `StoreRole` explicitly changes the three argument overload signature, so the compiler catches any call site that was not updated.",
+   "New tests cover the HTTPS truststore and the inherited management truststore, and the existing tests still check that PEM wins over an OTHER key store."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "79cb699b3e3cef9c632114650cd112e182f783c4",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-11-30"
+ },
+ "55402": {
+  "verdict": "approve",
+  "headline": "Moves DPoP and mTLS binding checks into the verifier SPI and closes several real gaps.",
+  "summary": "The PR adds `DPoPTokenVerifierProvider` and `MtlsTokenVerifierProvider` and runs them through `addResourceAccessChecks`. `BearerTokenAuthenticator`, userinfo, client registration, broker token retrieval, UMA and the OID4VCI credential endpoint now enforce token binding the same way. Proof validation is cached per request with an `ath` recheck, so one proof enters the replay cache only once. The test coverage is broad and the upgrade notes explain the stricter behaviour for holder of key clients.",
+  "eudi": "The credential endpoint keeps the DPoP sender constraint that HAIP 1.0 expects and also gains mTLS binding checks. The DPoP nonce check in `getAuthResult` now reads the verified resource proof instead of the token endpoint proof attribute, so it runs when the proof carries a nonce and is tested.",
+  "good": [
+   "The OID4VCI credential endpoint reads the verified resource proof through `DPoPTokenVerifierProvider.getVerifiedResourceProof`, so the nonce check is no longer skipped.",
+   "`DPoPUtil.Validator` caches the validated proof per request and rechecks `ath`, which avoids false replay errors when several checks run in one request.",
+   "UMA refresh tokens now take the binding of the requesting client in `getRefreshTokenConfirmation`, with tests for DPoP and mTLS against another resource server."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The summary now names the entry points that were read instead of \"every resource access path\", because a sweep of all callers was not possible without a search tool.",
+    "The `eudi` text now says the nonce check runs when the proof carries a nonce, because `getAuthResult` skips the check for a proof without one."
+   ]
+  },
+  "sha": "f6f03bcc602bb63165479101cb60af57539e9378",
+  "notes": [],
+  "discussed": "2026-11-26T09:01:38Z",
+  "date": "2026-11-30"
+ },
+ "55204": {
+  "verdict": "comment",
+  "headline": "Solid FAPI 2.0 DPoP brokering, but the breaking changes need an upgrade note.",
+  "summary": "The PR lets the OIDC and OAuth2 brokers act as a FAPI 2.0 client with PAR, signed request objects, DPoP with nonce retry and RFC 9207 `iss` checks. It also tightens ID token validation for every OIDC broker with `alg`, audience and `exp` rules and an optional discovery issuer check. The protocol code is careful, and the tests cover nonces, request objects, logout tokens, ID token checks and metadata import against a Keycloak upstream and a fake IdP. The changes to existing brokers and to the protected Java API need an upgrade note, and a test for token refresh with DPoP can wait for a later PR.",
+  "eudi": "This PR does not change credential issuance or presentation, and `OID4VCConstants.REQUEST_OBJECT_TYPE` now only points to a shared constant with the same value. It helps EUDI deployments where Keycloak brokers to a FAPI 2.0 authorization server, such as a national eID or PID provider login that requires PAR and DPoP.",
+  "good": [
+   "`PAR_URL` joins the sensitive config keys, so an admin cannot redirect the client secret to another PAR endpoint without entering the secret again.",
+   "The `iss` check runs before the `error` handling, as RFC 9207 section 2.4 asks, and the nonce is now checked before the access token goes to the user info endpoint.",
+   "The DPoP retry rebuilds the request through a supplier, so the client assertion `jti` and the DPoP proof are fresh on the nonce retry."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/broker/oidc/OIDCIdentityProvider.java",
+    "line": 790,
+    "title": "The breaking changes have no entry in the upgrading guide.",
+    "impact": "After an upgrade, logins through an IdP that omits `exp` in ID tokens or logout tokens start to fail. A custom provider JAR built against the old API still loads, but its `UriBuilder createAuthorizationUrl` override is no longer called, so its extra authorization parameters vanish without an error. Nothing in the upgrading guide warns about either.",
+    "detail": "`validateIdToken` now rejects tokens without `exp`, and `validateLogoutToken` goes through it. `createAuthorizationUrl` returns `URI` and throws `IOException`, `parseTokenInput` takes a third argument, and `validateToken(String)` is renamed. `appendForwardedParameters` now drops a forwarded parameter that is already set, where it used to append a duplicate. The PR description lists most of this, but the diff adds nothing under `docs/documentation/upgrading`. Admins and SPI authors read the upgrading guide, not the PR description.",
+    "fix": "Add a section to the upgrading guide for the release. It should list the `exp` requirement for ID and logout tokens, the changed protected methods with the `addAuthorizationParameters` migration path, and the new handling of forwarded parameters.",
+    "context": [
+     [
+      "-",
+      772,
+      null,
+      "        boolean ignoreAudience = false;"
+     ],
+     [
+      "+",
+      null,
+      786,
+      "    public JsonWebToken validateIdToken(String encodedToken) {"
+     ],
+     [
+      "+",
+      null,
+      787,
+      "        JsonWebToken token = validateToken(encodedToken, false);"
+     ],
+     [
+      "+",
+      null,
+      788,
+      ""
+     ],
+     [
+      "+",
+      null,
+      789,
+      "        // https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation"
+     ],
+     [
+      "+",
+      null,
+      790,
+      "        if (token.getExp() == null || token.getExp() == 0) {"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/broker/oidc/AbstractOAuth2IdentityProvider.java",
+    "line": 489,
+    "title": "No test covers token refresh with DPoP.",
+    "impact": "A regression in the DPoP refresh path would go unnoticed until a stored IdP token expires in production and the refresh fails.",
+    "detail": "`refreshToken` now goes through `sendRequest` with a DPoP proof and checks the returned `token_type` at line 519. The docs for `Use DPoP` in `oidc.adoc` and `oauth2.adoc` say this includes token refresh. None of the new tests reaches the refresh path. The fake `/token` handler in `OAuth2BrokerFapi2DPoPTest` never returns a `refresh_token`.",
+    "fix": "Add a test that stores the IdP tokens, lets the access token expire and reads it through the broker token endpoint, so the refresh request carries a DPoP proof and a nonce.",
+    "context": [
+     [
+      " ",
+      368,
+      486,
+      ""
+     ],
+     [
+      " ",
+      369,
+      487,
+      "    private OAuthResponse refreshToken(OAuthResponse previousResponse, KeycloakSession session) throws IOException {"
+     ],
+     [
+      " ",
+      370,
+      488,
+      "        try (VaultStringSecret vaultStringSecret = session.vault().getStringSecret(getConfig().getClientSecret())) {"
+     ],
+     [
+      "-",
+      371,
+      null,
+      "            SimpleHttpRequest refreshTokenRequest = getRefreshTokenRequest(session, previousResponse.getRefreshToken(), getConfig().getClientId(), vaultStringSecret.get().orElse(getConfig().getClientSecret()));"
+     ],
+     [
+      "-",
+      372,
+      null,
+      "            try (SimpleHttpResponse refreshTokenResponse = refreshTokenRequest.asResponse()) {"
+     ],
+     [
+      "+",
+      null,
+      489,
+      "            try (SimpleHttpResponse refreshTokenResponse = sendRequest(() -> getRefreshTokenRequest(session,"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+    "line": 2118,
+    "title": "The PAR URL help text names the wrong client assertion audience.",
+    "impact": "An admin who reads the help text expects the PAR endpoint as the assertion audience and may set up the IdP to match it.",
+    "detail": "`pushedAuthorizationRequestUrlHelp` says the PAR URL is the audience of the client assertion. `generateToken` uses the client assertion audience or else the token URL, also for the PAR request. RFC 9126 section 2 accepts the token endpoint URL, so the request works, but the text is wrong.",
+    "fix": "Say that the client assertion sent to the PAR endpoint uses the client assertion audience or the token URL, the same as the token request.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -2103,6 +2114,16 @@ usermodel.clientRoleMapping.clientId.tooltip=Client ID for role mappings. Just c"
+     ],
+     [
+      " ",
+      2103,
+      2114,
+      "targetOptions.local=LOCAL"
+     ],
+     [
+      " ",
+      2104,
+      2115,
+      "addTranslationError=Error creating translation, {{error}}"
+     ],
+     [
+      " ",
+      2105,
+      2116,
+      "pkceMethodHelp=PKCE Method to use"
+     ],
+     [
+      "+",
+      null,
+      2117,
+      "pushedAuthorizationRequestsEnabledHelp=Send the authorization request directly to the identity provider (RFC 9126). The user is then redirected with only the request_uri that the identity provider returns."
+     ],
+     [
+      "+",
+      null,
+      2118,
+      "pushedAuthorizationRequestUrlHelp=The pushed authorization request endpoint of the identity provider. Unless the client assertion audience is set, it is the audience of the client assertion sent to it."
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The review drops the followup on the DPoP key changing between the PAR request and the token request, because it only hits logins that are in progress during a realm key rotation and its fix needs new session state, which fails the production value check.",
+    "The review drops the followup on external token exchange with DPoP, because the code facts hold but it needs legacy external to internal token exchange together with the new `Use DPoP` switch, and no everyday deployment runs into it.",
+    "The last sentence of the summary is reworded, because the two DPoP followups it mentioned are gone and only the missing refresh test remains.",
+    "The `eudi` text is reworded, because the PR does touch `OID4VCConstants` by pointing `REQUEST_OBJECT_TYPE` to a shared constant with the same value.",
+    "The refresh test finding no longer says that the new tests only cover login and metadata import, because the tests also cover logout tokens and config validation and the point is that none of them reaches the refresh path."
+   ]
+  },
+  "sha": "8f7035b4e9480b57bee99d4e54d48131b935628f",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-11-30"
+ },
+ "55177": {
+  "verdict": "changes",
+  "headline": "Default BC TLS disables the HTTP 421 check and breaks HTTPS on Java 17.",
+  "summary": "The PR switches the main HTTPS listener to Bouncy Castle JSSE so that it can serve ML-DSA certificates, and it lets BC choose between RSA and ML-DSA identities from one keystore. The negotiation idea is sound and the description is honest about its limits. The BC engine is the default for every deployment outside FIPS mode, with no option to turn it off. On that path SNI is off, which silently disables the HTTP 421 misdirected request defence, and every TLS engine needs a Java 19 API while the project still builds for and tests on Java 17.",
+  "eudi": "Wallets and relying parties that talk to a Keycloak issuer over HTTPS keep working with RSA or EC certificates on Java 21 or later, because BC negotiates the identity per client. Issuers in TLS passthrough setups would lose the HTTP 421 protection against HTTP/2 connection coalescing, and issuers that still run on Java 17 would lose direct HTTPS.",
+  "good": [
+   "The engine is scoped to the listener and does not change the JVM provider order.",
+   "RSA and ML-DSA coexistence through signature scheme negotiation is a practical migration path, and the description and docs say clearly that it is neither composite nor hybrid authentication.",
+   "FIPS mode is excluded both in the PKCS12 provider mapper and in `IgnoredArtifacts`, and a config test covers the FIPS case."
+  ],
+  "findings": [
+   {
+    "severity": "major",
+    "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/services/KeycloakHttpServerOptionsCustomizer.java",
+    "line": 26,
+    "title": "Turning SNI off for the BC engine silently disables the HTTP 421 misdirected request check.",
+    "impact": "A Keycloak behind a TLS passthrough proxy with a shared or wildcard certificate stops returning HTTP 421 for coalesced HTTP/2 requests after an upgrade, without any configuration change.",
+    "detail": "The branch calls `options.setSni(false)` with the comment that BC's key manager also handles SNI. That reason covers certificate selection only. The comment at `HttpPropertyMappers.java:155` says Keycloak uses SNI for misdirected request detection, not for certificate selection, and the customizer before this PR set SNI for exactly that purpose. `MisdirectedFilter` line 60 lets a request through when `indicatedServerName()` is null. Vert.x fills that value from its SNI handler, so with SNI off the filter should pass every request while `KeycloakRecorder.misdirectedRequestFilter` still registers it. The guard at line 22 is true for every deployment outside FIPS mode, because the `DefaultCryptoProvider` constructor registers BC with `Security.addProvider`. So this also reaches deployments with plain RSA JKS or PEM identities. `HttpDistTest.misdirectedRequestDetection` at line 145 and `misdirectedRequestDetectionSurvivesTlsReload` at line 244 expect 421 and should fail. The description lists only the 34 focused tests and the head commit is marked `[skip ci]`, so these dist tests never ran against the change. The comment at `HttpPropertyMappers.java:153` also still says that the customizer enables SNI.",
+    "fix": "Keep the 421 check working when the BC engine is active, for example by reading the requested server name from the `ExtendedSSLSession` in `MisdirectedFilter` instead of `indicatedServerName()`, and run `HttpDistTest` with BC on. Alternatively, or in addition, put the BC engine behind an explicit option so that SunJSSE with the current SNI handling stays the default until the PoC is evaluated for performance, as the description says it must be.",
+    "context": [
+     [
+      " ",
+      18,
+      21,
+      "    public void customizeHttpsServer(HttpServerOptions options) {"
+     ],
+     [
+      "+",
+      null,
+      22,
+      "        if (Security.getProvider(\"BC\") != null && Security.getProvider(\"BCFIPS\") == null) {"
+     ],
+     [
+      "+",
+      null,
+      23,
+      "            options.setSslEngineOptions(new BouncyCastleTlsEngineOptions());"
+     ],
+     [
+      "+",
+      null,
+      24,
+      "            // Let BC select certificates from the full keystore, including multiple"
+     ],
+     [
+      "+",
+      null,
+      25,
+      "            // identities for one hostname. Its key manager also handles SNI."
+     ],
+     [
+      "+",
+      null,
+      26,
+      "            options.setSni(false);"
+     ]
+    ]
+   },
+   {
+    "severity": "major",
+    "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/services/BouncyCastleTlsEngineOptions.java",
+    "line": 180,
+    "title": "Every HTTPS connection fails on Java 17, which the build and the CI still cover.",
+    "impact": "A Keycloak outside FIPS mode that runs on a Java 17 runtime and terminates TLS itself rejects every HTTPS connection after the upgrade.",
+    "detail": "`configure` looks up `SSLParameters.setSignatureSchemes` by reflection for each new engine and throws `IllegalStateException` when the method is missing. The Java 17 API does not have that method, as the reflection and its own error message \"HTTPS BC TLS requires Java 21 or later\" show. So on Java 17 the listener starts and then every handshake fails. The customizer selects the BC engine whenever BC is registered and BCFIPS is not, without looking at the Java version, and no option switches it off. The root `pom.xml` line 36 still compiles for release 17, which is why the code needs reflection here. The `Java Distribution IT/UT` job at `.github/workflows/ci.yml:346` still builds and tests the distribution on JDK 17. The new docs say to use JDK 21 or later, but only inside the section on ML-DSA, while the failure hits plain RSA setups too.",
+    "fix": "Select the BC engine in `KeycloakHttpServerOptionsCustomizer` only when the runtime has `setSignatureSchemes`, and fall back to the SunJSSE path otherwise. An explicit option for the BC engine would solve this and the SNI finding together. If Java 17 is to be dropped for the server, do that in its own change first.",
+    "context": [
+     [
+      "+",
+      null,
+      175,
+      "                    return configure(context.newEngine(allocator, host, port));"
+     ],
+     [
+      "+",
+      null,
+      176,
+      "                }"
+     ],
+     [
+      "+",
+      null,
+      177,
+      "                private SSLEngine configure(SSLEngine engine) {"
+     ],
+     [
+      "+",
+      null,
+      178,
+      "                    var parameters = engine.getSSLParameters();"
+     ],
+     [
+      "+",
+      null,
+      179,
+      "                    try {"
+     ],
+     [
+      "+",
+      null,
+      180,
+      "                        javax.net.ssl.SSLParameters.class.getMethod(\"setSignatureSchemes\", String[].class)"
+     ]
+    ]
+   },
+   {
+    "severity": "minor",
+    "file": "quarkus/runtime/src/test/java/org/keycloak/quarkus/runtime/services/BouncyCastleTlsEngineOptionsTest.java",
+    "line": 71,
+    "title": "No automated test covers an RSA and an ML-DSA identity for the same hostname.",
+    "impact": "A change in Vert.x key manager wrapping or BC alias selection could break RSA and ML-DSA coexistence without any CI signal.",
+    "detail": "The tests cover one RSA identity, one ML-DSA identity and two RSA identities for different hostnames. The selection between an RSA and an ML-DSA entry for the same hostname, which is the point of the PR, is only covered by the manual harness under `poc/`. The ML-DSA tests at lines 60 and 66 are skipped below JDK 24 because they depend on `keytool`. They do run in the `Quarkus UT` job, which uses the default JDK 25, but not for a developer on JDK 21.",
+    "fix": "Add a test with both entries for one hostname in one keystore and two clients with different signature schemes. Generating the certificates with BC, as `DualIdentityHttps` already does, would also remove the JDK 24 assumption.",
+    "context": [
+     [
+      "+",
+      null,
+      66,
+      "        Assume.assumeTrue(\"keytool needs ML-DSA support\", Runtime.version().feature() >= 24);"
+     ],
+     [
+      "+",
+      null,
+      67,
+      "        handshake(\"ML-DSA-65\", true);"
+     ],
+     [
+      "+",
+      null,
+      68,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      69,
+      ""
+     ],
+     [
+      "+",
+      null,
+      70,
+      "    @Test"
+     ],
+     [
+      "+",
+      null,
+      71,
+      "    public void bcSelectsRsaIdentityBySni() throws Exception {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Moved the SNI finding from line 22 to line 26, because `setSni(false)` is on line 26 and line 22 is only the guard.",
+    "Replaced the claim that BC is registered during STATIC_INIT with the `DefaultCryptoProvider` constructor that the code shows, corrected the cited comment line to 155 and added the second failing assertion at `HttpDistTest` line 244.",
+    "Added a major finding for Java 17, because each new engine needs `SSLParameters.setSignatureSchemes`, which Java 17 lacks, while the root `pom.xml` targets release 17 and the CI still tests the distribution on JDK 17.",
+    "Rewrote the test finding and moved it to line 71, because the `Quarkus UT` job runs on JDK 25 and so does run the ML-DSA tests, which leaves the missing test for two identities on one hostname as the real gap.",
+    "Dropped the nit about the `poc/` directory and `RESULTS.md`, because it names no production scenario, and moved the stale SNI comment into the SNI finding.",
+    "Updated the headline, the summary, the EUDI note and one good point to match the final findings."
+   ]
+  },
+  "sha": "a846a1441e828ccdcf59dd0d917054ec4b1ca0f4",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-11-30"
  }
 }
