@@ -1224,7 +1224,7 @@
   "specs": [],
   "note": "This PR accepts several resource parameters in one request, also for the pre-authorized code grant. A wallet needs only one resource value to reach one credential issuer.",
   "why": "",
-  "checked": "2026-11-30T06:42:21Z",
+  "checked": "2026-12-01T06:46:28Z",
   "rules": "7ba2d79152a94c62"
  },
  "55356": {
@@ -1235,7 +1235,7 @@
   ],
   "note": "This PR backports to 26.8 the CVE fix for codes issued without PKCE through the reset credentials page. An attacker still has to intercept the code, and main already has the fix.",
   "why": "",
-  "checked": "2026-11-27T15:16:43Z",
+  "checked": "2026-12-01T06:46:28Z",
   "rules": "7ba2d79152a94c62"
  },
  "55358": {
@@ -1246,7 +1246,7 @@
   ],
   "note": "This PR backports to 26.6 the CVE fix for codes issued without PKCE through the reset credentials page. An attacker still has to intercept the code, and main already has the fix.",
   "why": "",
-  "checked": "2026-11-27T15:16:43Z",
+  "checked": "2026-12-01T06:46:28Z",
   "rules": "7ba2d79152a94c62"
  },
  "55395": {
@@ -1320,7 +1320,7 @@
   "specs": [],
   "note": "This issue allows token exchange delegation of DPoP-bound tokens to agents. EUDI flows don't use token exchange.",
   "why": "",
-  "checked": "2026-11-27T15:16:43Z",
+  "checked": "2026-12-01T06:46:28Z",
   "rules": "7ba2d79152a94c62"
  },
  "55596": {
@@ -1356,7 +1356,16 @@
   "specs": [],
   "note": "Keycloak's JWSInput accepts several base64url encodings of the same JWS signature, so one signed token can be presented as many different strings. Forging a token still needs the signing key, so only checks keyed on the token string are affected.",
   "why": "",
-  "checked": "2026-11-30T06:39:45Z",
+  "checked": "2026-12-01T06:46:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55683": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue asks when a jackson-databind fix will ship. Keycloak is not vulnerable to that CVE, and the release timing affects all users alike rather than EUDI flows.",
+  "why": "",
+  "checked": "2026-12-01T06:44:47Z",
   "rules": "7ba2d79152a94c62"
  }
 }

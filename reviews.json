@@ -4272,13 +4272,13 @@
  },
  "55358": {
   "verdict": "approve",
-  "headline": "Token endpoint now rejects codes for PKCE clients that were issued without a challenge.",
-  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again at the token endpoint against the challenge and method stored in the code. This closes the path where `/login-actions/reset-credentials?client_id=...&redirect_uri=...` creates a fresh authentication session without PKCE notes and issues a code that a PKCE enforced client could exchange without a verifier. The refactoring keeps the authorization endpoint behaviour and error strings unchanged. The new tests cover the bypass, the method change case and the non PKCE client.",
-  "eudi": "Wallet clients configured with `pkce.code.challenge.method=S256`, as HAIP requires for the OpenID4VCI authorization code flow, can no longer get a usable code through a path that skipped PKCE. The pre-authorized code grant is a separate grant and is not affected.",
+  "headline": "Token endpoint now enforces the client PKCE setting against the stored code challenge.",
+  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again at the token endpoint against the challenge and method stored in the `OAuth2Code`. This closes the gap where a PKCE-enforced client could redeem a code issued by a flow that skipped the authorization endpoint, such as the direct `login-actions/reset-credentials` link. The refactor keeps the authorization endpoint behaviour and error strings unchanged, and the new tests cover the bypass, a method change and the non-PKCE client case.",
+  "eudi": "Wallets using the OID4VCI authorization code flow against a client with PKCE `S256` enforced, as HAIP requires, now get that enforcement on every code the issuer redeems. The pre-authorized code grant uses `PreAuthorizedCodeGrantType` and is not affected.",
   "good": [
-   "The check sits at the token endpoint, so it covers every path that can issue a code without PKCE notes, not only the reset credentials link.",
-   "One shared `PkceUtils.checkPKCEParams` now drives both endpoints, so the two cannot drift apart.",
-   "The tests reproduce the real bypass through the direct reset credentials link and assert the event details."
+   "One shared `PkceUtils.checkPKCEParams` now holds the parameter rules for both endpoints, so they cannot drift apart again.",
+   "The token endpoint check runs after the code is consumed and before verifier checks, so a rejected code cannot be retried.",
+   "The integration test reproduces the real bypass through the direct reset-credentials link and checks the event details."
   ],
   "findings": [],
   "discussion": [],
@@ -4291,18 +4291,18 @@
   },
   "sha": "f721a1aeb9b978b5b55513f1e15c32f72e4d6b95",
   "notes": [],
-  "discussed": "",
-  "date": "2026-11-28"
+  "discussed": "2026-11-30T11:45:41Z",
+  "date": "2026-12-01"
  },
  "55356": {
   "verdict": "approve",
-  "headline": "Token endpoint now rejects codes that bypass the client's PKCE setting.",
-  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again at the token endpoint against the challenge and method stored in the code. A PKCE enforced client can no longer exchange a code that was issued without a challenge, for example after the direct reset credentials link, or a code whose method no longer matches the client setting. The authorization endpoint keeps the same checks and the same `invalid_request` error string. Codes store the challenge method without a default, so clients without PKCE are unaffected.",
-  "eudi": "Wallets using the authorization code flow with PKCE S256, as HAIP requires, keep working because their stored challenge and method pass the new check. The OID4VCI pre-authorized code grant does not use `OAuth2Code` and is untouched.",
+  "headline": "Token endpoint now applies the client PKCE policy to the stored code challenge.",
+  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again in `AuthorizationCodeGrantType` against the challenge and method stored in the code. A client with PKCE enforced can no longer redeem a code that was issued without a challenge, for example after a direct reset credentials link, or after an admin changed the configured method. Logins restarted from the `KC_RESTART` cookie keep the PKCE client notes, so clients that sent a challenge are not broken by the new check. The new integration tests cover the main cases, and nothing needs to change before merge.",
+  "eudi": "Wallet clients configured with `S256` PKCE, as HAIP 1.0 expects for the OpenID4VCI authorization code flow, now get that policy enforced at the token endpoint and not only at the authorization endpoint. The pre-authorized code flow uses a separate grant and is not affected.",
   "good": [
-   "One shared check in `PkceUtils` replaces the copy in `AuthorizationEndpointChecker`, so both endpoints apply the same rules.",
-   "The check reads the challenge and method from the stored code, so codes from paths that skip the authorization endpoint are caught.",
-   "The new test covers both the rejected reset credentials code for a PKCE client and the accepted one for a client without PKCE."
+   "The check reuses one function for both endpoints, so the two sides cannot drift apart.",
+   "The tests cover the reset credentials path that skips the authorization endpoint and a method change between authorization and token request.",
+   "The authorization endpoint refactor keeps the same messages and the same `invalid_request` value, because `Errors.INVALID_REQUEST` equals the old `OAuthErrorException.INVALID_REQUEST` string."
   ],
   "findings": [],
   "discussion": [],
@@ -4315,8 +4315,8 @@
   },
   "sha": "2d803b2fa535bed4d5a78a08701b343863d92743",
   "notes": [],
-  "discussed": "",
-  "date": "2026-11-28"
+  "discussed": "2026-11-30T11:45:13Z",
+  "date": "2026-12-01"
  },
  "55280": {
   "verdict": "approve",
@@ -4425,59 +4425,59 @@
  },
  "55345": {
   "verdict": "approve",
-  "headline": "Multiple RFC 8707 resource values work at the authorization, PAR and token endpoints.",
-  "summary": "The PR lets the experimental `resource-indicators` feature accept the `resource` parameter more than once at the authorization, PAR and token endpoints. The `aud` claim is restricted to all requested values, and token requests may narrow to a subset. Implicit `token` responses, device authorization and the pre-authorized code grant keep rejecting repeated values, and an oversized `resource` is now rejected instead of silently dropped. I traced the parser, PAR storage, request object, post processor ordering, offline refresh and CIMD enforcement paths and found nothing that must change before merge.",
-  "eudi": "For OID4VCI the credential access token stays restricted to the credential endpoint because the resource post processor now runs last and skips the credential endpoint as a client ID. A wallet that sends the Credential Issuer Identifier as `resource` in the authorization code flow is now always rejected when both features are enabled, which is a small follow-up for deployments that enable the experimental feature next to OID4VCI.",
+  "headline": "Multiple `resource` values work at the authorization, PAR and token endpoints, ready to merge.",
+  "summary": "The PR lets the authorization, PAR and token endpoints take the `resource` parameter several times. The access token audience is restricted to the requested set, and token and refresh requests may ask for a subset of the granted set. The device authorization endpoint, response types with `token` and the pre-authorized code grant keep rejecting repeated values. The CIMD allow list now runs on the parsed request and fails closed when no policy enforces it.",
+  "eudi": "Wallets that send no `resource` are not affected, because `ResourceIndicatorsPostProcessor` returns early when neither the request nor the grant carries one. With the experimental feature on, a credential scope token still has only the credential endpoint as audience, and the pre-authorized code grant still rejects repeated `resource` values.",
   "good": [
-   "The fail closed link between CIMD pre authorization and the enforcement on the parsed request closes the ACR based bypass without new persisted state.",
-   "Repeated values are rejected for implicit `token` responses, device authorization and the pre-authorized code grant, also when they come in a request object.",
-   "Refresh keeps all originally granted resources in the refresh token, but only the requested subset must resolve, so narrowing the scope works."
+   "Oversized `resource` values are now rejected instead of being silently dropped. Dropping them used to remove the audience restriction.",
+   "The `ENFORCEMENT_REQUIRED` session marker makes the CIMD allow list fail closed when a policy condition such as ACR excludes the parsed request.",
+   "The integration tests cover the main grant types, PAR, request objects, offline refresh, narrowed scope on refresh, the UMA grant and the OID4VCI collision case."
   ],
   "findings": [
    {
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/protocol/oidc/resourceindicators/ResourceIndicatorsPostProcessor.java",
-    "line": 124,
-    "title": "Only the credential endpoint is accepted as `resource` for a credential scope, not the Credential Issuer Identifier.",
-    "impact": "A wallet that follows the OID4VCI recommendation and sends `resource` with the issuer identifier gets `invalid_target` at the token endpoint when both `resource-indicators` and `oid4vc-vci` are enabled.",
-    "detail": "OpenID4VCI 1.0 recommends a `resource` parameter whose value is the Credential Issuer Identifier when the issuer metadata lists `authorization_servers`. Keycloak always publishes `authorization_servers` in `OID4VCIssuerWellKnownProvider`. After `OID4VCITokenPostProcessor` sets the audience to the credential endpoint, this processor can only resolve a `resource` equal to that endpoint, so the issuer identifier never resolves. The author rejects every other resource on purpose, so that no token is issued for an audience that was not requested. That reason does not hold for the issuer identifier, because the credential endpoint is an endpoint of that issuer, so the restricted token is still a token for the issuer the wallet named. On `main` the request also failed by default. An admin could make it pass there with an audience mapper for the issuer identifier, but only when the order of the two processors happened to favour it. The new order removes that workaround, and `testResourcesOtherThanCredentialEndpointRejected` and `testCredentialEndpointAsResource` in `OID4VCResourceIndicatorsTest` pin the credential endpoint as the only accepted value. Both features are off by default, so this can wait.",
-    "fix": "In a later PR, treat the Credential Issuer Identifier of the realm as resolving to the credential endpoint audience when a credential scope is granted, and add a test for it.",
+    "line": 91,
+    "title": "A credential scope request only accepts the credential endpoint as `resource`, not the Credential Issuer identifier.",
+    "impact": "With `resource-indicators` and OID4VCI enabled in one realm, a wallet that sends the Credential Issuer identifier as `resource` logs the user in and then gets `invalid_target` at the token endpoint.",
+    "detail": "Keycloak publishes `authorization_servers` and `credential_issuer` as the realm issuer URL. OID4VCI 1.0 section 5.1 tells wallets to send the Credential Issuer identifier as `resource` in that case. `OID4VCITokenPostProcessor` narrows the audience to the credential endpoint and this processor then runs last, so only the credential endpoint resolves. In the default setup, without a custom audience mapper for the issuer URL, the issuer URL resolves in neither processor order, so `main` already rejected it and this PR does not make it worse. The pre-authorized code grant does not process a single `resource`, so that flow is not affected. `testCredentialEndpointAsResource` now pins the credential endpoint as the accepted value.",
+    "fix": "In a later PR, have `resolveAudience` accept the realm issuer URL as an alias when the audience is the credential endpoint. Add a test with `resource` set to the `credential_issuer` value from the issuer metadata.",
     "context": [
      [
-      " ",
-      93,
-      119,
-      "            }"
-     ],
-     [
-      " ",
-      94,
-      120,
-      "        }"
-     ],
-     [
-      " ",
-      95,
-      121,
-      "        return null;"
-     ],
-     [
-      " ",
-      96,
-      122,
-      "    }"
-     ],
-     [
-      " ",
-      97,
-      123,
-      ""
+      "+",
+      null,
+      88,
+      "        context.accessToken().audience(audienceToSet.toArray(new String[0]));"
      ],
      [
       "+",
       null,
-      124,
-      "    private String getClientResourceUrl(String audience) {"
+      89,
+      "    }"
+     ],
+     [
+      " ",
+      69,
+      90,
+      ""
+     ],
+     [
+      "-",
+      70,
+      null,
+      "        if (context.refreshToken() != null) {"
+     ],
+     [
+      "-",
+      71,
+      null,
+      "            context.refreshToken().getOtherClaims().put(OAuth2Constants.RESOURCE, requestedResource);"
+     ],
+     [
+      "+",
+      null,
+      91,
+      "    private String resolveAudience(String resource, String[] audience, Map<String, String> clientResourceUrls) {"
      ]
     ]
    }
@@ -4489,17 +4489,16 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I shortened the summary from six sentences to four because the format allows at most four, which dropped the sentence on token exchange and UMA.",
-    "I added to the followup why the author's reason for rejecting other resources does not hold for the Credential Issuer Identifier, because the author calls that rejection deliberate.",
-    "I removed the section number from the OpenID4VCI reference in the followup because I could not open the specification here to confirm it.",
-    "I named `testResourcesOtherThanCredentialEndpointRejected` next to `testCredentialEndpointAsResource` in the followup, because only the two tests together pin the credential endpoint as the only accepted value.",
-    "I limited the rejection in the EUDI note to the authorization code flow, because the pre-authorized code grant ignores a single `resource` instead of rejecting it."
+    "The headline is now one sentence, because the answer format asks for a single sentence and the draft had two.",
+    "The third summary sentence now names the device authorization endpoint, response types with `token` and the pre-authorized code grant, because the token exchange and UMA grants accept repeated `resource` values without applying them, as the guide in this PR states.",
+    "The finding detail now limits the claim that `main` already rejected the issuer URL to the default setup, because a custom audience mapper for the issuer URL could resolve on `main` when the resource indicators processor ran before `OID4VCITokenPostProcessor`.",
+    "The finding detail now says that the pre-authorized code grant is not affected, because `PreAuthorizedCodeGrantType` never passes `resource` to the token post processors."
    ]
   },
-  "sha": "4966aef49c1875f7dcb1c1046cc3a0318cf5e80f",
+  "sha": "807db2bfb1edea2c16009f3eff1e0624c383bb2a",
   "notes": [],
   "discussed": "2026-11-30T05:37:47Z",
-  "date": "2026-11-30"
+  "date": "2026-12-01"
  },
  "55343": {
   "verdict": "approve",
