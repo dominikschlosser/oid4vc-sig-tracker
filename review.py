@@ -20,6 +20,8 @@ PARALLEL = 3
 CACHE = os.path.abspath("cache/keycloak.git")
 WORK = os.path.abspath("work")
 RANK = {"none": 0, "low": 1, "medium": 2, "high": 3, "blocker": 4}
+# The tracker's bot account. A PR that requests its review gets reviewed first, and autopost.py posts the review.
+BOT = "eudi-dev-bot"
 STATUSES = ("open", "fixed", "disagree", "answered")
 # The disclaimer that the post service in api/main.go puts below each GitHub post. The other two
 # footers are from posts by older builds of the tracker. The footer is the post's last line, so a quote of a post doesn't match.
@@ -430,8 +432,9 @@ def main():
         items = {it["n"]: it for it in json.load(open("site/items.json"))["items"]}
         rank = lambda n: max([RANK[items[n]["rating"]] if n in items else 0] + [RANK[items[l]["rating"]] for l in items.get(n, {}).get("links", []) if l in items])
         todo = [n for n in open_prs if not (current(n) and checked(n))]
+        # PRs that request the bot's review come first, because autopost.py posts their review after this run.
         # New reviews come before checks of earlier ones.
-        todo = sorted(todo, key=lambda n: (current(n), open_prs[n]["isDraft"], -rank(n), -n))[:MAX]
+        todo = sorted(todo, key=lambda n: (BOT not in open_prs[n].get("requested", []), current(n), open_prs[n]["isDraft"], -rank(n), -n))[:MAX]
         drafts = {n: reviews[str(n)] for n in todo if current(n)}
     start = time.time()
     with ThreadPoolExecutor(PARALLEL) as pool:

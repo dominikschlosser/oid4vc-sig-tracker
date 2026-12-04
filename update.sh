@@ -21,4 +21,5 @@ python3 rate.py
 python3 review.py || echo "review.py failed, the page is deployed without new reviews"
 python3 build.py
 ./deploy.sh
+python3 autopost.py || echo "autopost.py failed, PRs that request the bot's review get it on the next run"
 ./push.sh || echo "push.sh failed, the new ratings and reviews stay uncommitted"

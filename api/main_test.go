@@ -257,13 +257,13 @@ func setupWith(t *testing.T, configure func(*server)) (*fakeGitHub, *httptest.Se
 		{ID: 0, Severity: "major", Path: "A.java", Line: 10, InDiff: true, Body: "inline"},
 		{ID: 1, Severity: "followup", Path: "B.java", Line: 3, Body: "outside"},
 		{ID: 2, Severity: "nit", Path: "A.java", Line: 12, InDiff: true, Body: "nit"},
-	}}
+	}, Picks: []int{0, 1}}
 	b, _ := json.Marshal(e)
 	_ = os.WriteFile(filepath.Join(dir, "reviews", "7.json"), b, 0o644)
 
 	s := &server{clientID: "id", clientSecret: "secret", dataDir: dir, repo: "keycloak/keycloak",
 		githubWeb: g.srv.URL, githubAPI: g.srv.URL, client: g.srv.Client(), sessions: map[string]session{},
-		bot: bot{token: "bottok"}}
+		bot: bot{token: "bottok"}, autoToken: "autotok"}
 	configure(s)
 	if s.botLogin() == "" && s.bot.token != "" {
 		t.Fatal("the bot token didn't work")
@@ -1293,5 +1293,100 @@ func TestAnAnswerFromAnOlderReviewGoesByTheDateItSaw(t *testing.T) {
 				t.Fatalf("post answered %d %v with replies %v", res.StatusCode, out, g.replies)
 			}
 		})
+	}
+}
+
+// auto sends what autopost.py sends after a deploy, with the given AUTO_POST_TOKEN.
+func auto(t *testing.T, app *httptest.Server, n int, token, body string) (*http.Response, map[string]any) {
+	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/auto/%d", app.URL, n), strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := app.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res, out
+}
+
+func TestAutoPostsTheDefaultPicksThroughTheBotForWhoRequestedIt(t *testing.T) {
+	g, app, _ := setup(t)
+	res, out := auto(t, app, 7, "autotok", `{"version":"v1","asker":"bob"}`)
+	if res.StatusCode != 200 || out["url"] == "" {
+		t.Fatalf("auto answered %d %v", res.StatusCode, out)
+	}
+	r := g.reviews[0]
+	if r.by != "tracker-bot" || len(r.Comments) != 1 || r.Comments[0].Path != "A.java" {
+		t.Fatalf("review by %s %+v", r.by, r)
+	}
+	if !strings.Contains(r.Body, "outside") || strings.Contains(r.Body, "nit") || !strings.Contains(r.Body, "[bob](https://github.com/bob)") {
+		t.Fatalf("body %q", r.Body)
+	}
+	if len(g.replies) != 0 {
+		t.Fatalf("answers reply to people and need a pick: %+v", g.replies)
+	}
+}
+
+func TestAutoNeedsTheToken(t *testing.T) {
+	for name, configure := range map[string]func(*server){"set": func(*server) {}, "unset": func(s *server) { s.autoToken = "" }} {
+		g, app, c := setupWith(t, configure)
+		for _, token := range []string{"", "wrong", "autotok"} {
+			if name == "set" && token == "autotok" {
+				continue
+			}
+			if res, _ := auto(t, app, 7, token, `{"version":"v1","asker":"bob"}`); res.StatusCode != 401 {
+				t.Fatalf("token %s %q answered %d", name, token, res.StatusCode)
+			}
+		}
+		// A session doesn't replace the token.
+		signIn(t, app, c)
+		if res, _ := call(t, app, c, "/api/auto/7", app.URL, `{"version":"v1","asker":"bob"}`); res.StatusCode != 401 {
+			t.Fatalf("a session answered %d", res.StatusCode)
+		}
+		if len(g.reviews) != 0 {
+			t.Fatalf("posted %+v", g.reviews)
+		}
+	}
+}
+
+func TestAutoWaitsForAReviewOfTheNewCommit(t *testing.T) {
+	g, app, _ := setup(t)
+	g.head = "def456"
+	if res, out := auto(t, app, 7, "autotok", `{"version":"v1","asker":"bob"}`); res.StatusCode != 409 || len(g.reviews) != 0 {
+		t.Fatalf("auto answered %d %v", res.StatusCode, out)
+	}
+}
+
+func TestAutoPostsEachCommitOnce(t *testing.T) {
+	g, app, _ := setup(t)
+	if res, _ := auto(t, app, 7, "autotok", `{"version":"v1","asker":"bob"}`); res.StatusCode != 200 {
+		t.Fatalf("first auto answered %d", res.StatusCode)
+	}
+	res, out := auto(t, app, 7, "autotok", `{"version":"v1","asker":"bob"}`)
+	if res.StatusCode != 409 || !strings.Contains(fmt.Sprint(out["earlier"]), "pullrequestreview-1") || len(g.reviews) != 1 {
+		t.Fatalf("second auto answered %d %v", res.StatusCode, out)
+	}
+}
+
+func TestAutoRefusesWhatItCantPost(t *testing.T) {
+	g, app, _ := setup(t)
+	for _, c := range []struct {
+		n    int
+		body string
+		code int
+	}{
+		{7, `{"version":"v1","asker":"bob](https://evil.example)"}`, 400},
+		{7, `{"version":"v1"}`, 400},
+		{7, `{"version":"v0","asker":"bob"}`, 409},
+		{8, `{"version":"v1","asker":"bob"}`, 404},
+	} {
+		if res, out := auto(t, app, c.n, "autotok", c.body); res.StatusCode != c.code {
+			t.Fatalf("#%d %s answered %d %v", c.n, c.body, res.StatusCode, out)
+		}
+	}
+	if len(g.reviews) != 0 {
+		t.Fatalf("posted %+v", g.reviews)
 	}
 }

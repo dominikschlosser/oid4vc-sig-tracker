@@ -50,6 +50,9 @@ type server struct {
 	client                 *http.Client
 
 	bot bot
+	// autoToken lets update.sh post through the bot without a session, for people who requested the bot's
+	// review on GitHub. Empty turns that off.
+	autoToken string
 
 	mu       sync.Mutex
 	sessions map[string]session
@@ -132,6 +135,7 @@ type export struct {
 	By       string    `json:"by"` // the models for the disclaimer, such as "Claude Opus 5.5, checked by Claude Fable 5.2"
 	Findings []finding `json:"findings"`
 	Answers  []reply   `json:"answers"`
+	Picks    []int     `json:"picks"` // the findings that the page picks by default
 }
 
 // reply is an answer to a point that a person raised. Thread is the id of the first comment of a review
@@ -179,6 +183,7 @@ func main() {
 		pause:        time.Second,
 		sessions:     map[string]session{},
 		bot:          bot{token: os.Getenv("GITHUB_BOT_TOKEN")},
+		autoToken:    os.Getenv("AUTO_POST_TOKEN"),
 	}
 	if s.publicURL == "" {
 		log.Fatal("PUBLIC_URL is not set")
@@ -209,6 +214,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/mine", s.mine)
 	mux.HandleFunc("POST /api/reviews/{n}", s.sameOrigin(s.post))
 	mux.HandleFunc("POST /api/reviews/{n}/preview", s.sameOrigin(s.preview))
+	mux.HandleFunc("POST /api/auto/{n}", s.auto)
 	return mux
 }
 
@@ -543,31 +549,16 @@ func (s *server) picked(w http.ResponseWriter, r *http.Request) (p pick, ok bool
 	case "":
 		p.poster, p.token = p.who.login, p.who.token
 	case "bot":
-		// Read once, because a refused bot token clears it meanwhile.
-		if p.poster = s.botLogin(); p.poster == "" && s.bot.token == "" {
-			fail(w, http.StatusServiceUnavailable, botMissing)
-			return p, false
-		} else if p.poster == "" {
-			fail(w, http.StatusServiceUnavailable, botDown)
+		if !s.botPoster(w, &p) {
 			return p, false
 		}
-		p.asker, p.token = p.who.login, s.bot.token
+		p.asker = p.who.login
 	default:
 		fail(w, http.StatusBadRequest, "The request is malformed.")
 		return p, false
 	}
 	p.ids, p.answers = in.IDs, in.Answers
-	if p.e, err = s.load(n); err != nil {
-		fail(w, http.StatusNotFound, "This pull request has no review.")
-		return p, false
-	}
-	// Findings are picked by their position, so picks from a page with an older review don't fit this one.
-	if in.Version != p.e.Version {
-		fail(w, http.StatusConflict, "The review on this page changed. Reload the page and pick again.")
-		return p, false
-	}
-	if p.e.By == "" {
-		fail(w, http.StatusConflict, "This review is from an older build of the tracker. Post it after the next daily update.")
+	if !s.loaded(w, &p, in.Version) {
 		return p, false
 	}
 	if p.out, err = s.build(n, p.e, p.ids, p.answers, p.asker, true); err != nil {
@@ -577,11 +568,87 @@ func (s *server) picked(w http.ResponseWriter, r *http.Request) (p pick, ok bool
 	return p, true
 }
 
-func (s *server) post(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.picked(w, r)
-	if !ok {
+// loaded reads the review of p.n into p.e and checks that it is the version the request names. It answers the
+// error itself and returns false then.
+func (s *server) loaded(w http.ResponseWriter, p *pick, version string) bool {
+	var err error
+	if p.e, err = s.load(p.n); err != nil {
+		fail(w, http.StatusNotFound, "This pull request has no review.")
+		return false
+	}
+	// Findings are picked by their position, so picks from a page with an older review don't fit this one.
+	if version != p.e.Version {
+		fail(w, http.StatusConflict, "The review on this page changed. Reload the page and pick again.")
+		return false
+	}
+	if p.e.By == "" {
+		fail(w, http.StatusConflict, "This review is from an older build of the tracker. Post it after the next daily update.")
+		return false
+	}
+	return true
+}
+
+// botPoster sets the bot as the account that posts p. It answers the error itself and returns false while
+// the bot is off.
+func (s *server) botPoster(w http.ResponseWriter, p *pick) bool {
+	// Read once, because a refused bot token clears it meanwhile.
+	if p.poster = s.botLogin(); p.poster == "" && s.bot.token == "" {
+		fail(w, http.StatusServiceUnavailable, botMissing)
+		return false
+	} else if p.poster == "" {
+		fail(w, http.StatusServiceUnavailable, botDown)
+		return false
+	}
+	p.token = s.bot.token
+	return true
+}
+
+// githubLogin matches a GitHub login, which the bot's post names in a Markdown link.
+var githubLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
+
+// auto posts a review through the bot for the person who requested the bot's review on the pull request.
+// autopost.py sends it after each daily deploy, with AUTO_POST_TOKEN instead of a session. It posts the
+// findings that the page picks by default and no answers, because answers reply to people. It answers like
+// post, so a review that is already on GitHub or a pull request that moved on is a conflict.
+func (s *server) auto(w http.ResponseWriter, r *http.Request) {
+	given, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if s.autoToken == "" || !found || subtle.ConstantTimeCompare([]byte(given), []byte(s.autoToken)) != 1 {
+		fail(w, http.StatusUnauthorized, "The request needs the AUTO_POST_TOKEN of this service.")
 		return
 	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n <= 0 {
+		fail(w, http.StatusNotFound, "No such pull request.")
+		return
+	}
+	var in struct {
+		Version string `json:"version"` // the version of the review that autopost.py read
+		Asker   string `json:"asker"`   // who requested the bot's review
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || !githubLogin.MatchString(in.Asker) {
+		fail(w, http.StatusBadRequest, "The request is malformed.")
+		return
+	}
+	p := pick{n: n, asker: in.Asker}
+	if !s.botPoster(w, &p) || !s.loaded(w, &p, in.Version) {
+		return
+	}
+	p.ids = p.e.Picks
+	if p.out, err = s.build(n, p.e, p.ids, nil, p.asker, true); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.send(w, p)
+}
+
+func (s *server) post(w http.ResponseWriter, r *http.Request) {
+	if p, ok := s.picked(w, r); ok {
+		s.send(w, p)
+	}
+}
+
+// send posts the review and the replies of p, after checking GitHub for what is already there.
+func (s *server) send(w http.ResponseWriter, p pick) {
 	s.postMu.Lock()
 	defer s.postMu.Unlock()
 	if !s.current(w, p) {
