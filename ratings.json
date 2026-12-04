@@ -1401,7 +1401,7 @@
   "specs": [],
   "note": "This CVE lets a redirect_uri with a leading question mark carry an injected code that browser-based clients read first. It affects OIDC clients in general and not an EUDI issuance or presentation step.",
   "why": "",
-  "checked": "2026-12-04T10:24:09Z",
+  "checked": "2026-12-04T16:43:06Z",
   "rules": "7ba2d79152a94c62"
  },
  "55779": {
@@ -1429,6 +1429,42 @@
   "note": "This issue adds an option to reject reused SPIFFE client assertions. Wallets don't authenticate with SPIFFE.",
   "why": "",
   "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55751": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR checks the audience of a JWT Authorization Grant assertion before it marks the jti as used. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
+  "why": "",
+  "checked": "2026-12-04T16:42:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55786": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR documents the PKIX path building error in the truststore guide. It is general TLS documentation without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-04T16:42:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55811": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR backports the fix that keeps a custom HTTPS truststore type next to a PEM server certificate. It is a server startup fix without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-04T16:42:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55815": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue proposes a faster rollout of post-quantum TLS and ML-DSA keys in Keycloak. No EUDI rule asks for post-quantum cryptography, and EUDI credentials are signed with ECDSA.",
+  "why": "",
+  "checked": "2026-12-04T16:42:41Z",
   "rules": "7ba2d79152a94c62"
  }
 }

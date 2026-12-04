@@ -254,59 +254,59 @@
  },
  "54367": {
   "verdict": "approve",
-  "headline": "Correct jti replay and iat freshness checks for ABCA PoP, matching DPoP.",
-  "summary": "The PR rejects Client Attestation PoP JWTs whose `iat` falls outside a 10s lifetime plus 15s skew window, and it records each PoP `jti` in `SingleUseObjectProvider` so a second use fails. The replay entry is written only after the signature check, and its key carries a namespace, the realm id, the `jti` and the client id. The lifespan covers the whole accepted window and is never zero. The checks are sound and the tests cover the main behaviour.",
-  "eudi": "A wallet that builds a fresh PoP for every PAR, token and refresh request keeps working, and a captured PoP can no longer be replayed. A wallet that reuses one PoP across requests, or whose clock is more than 15 seconds ahead or about 25 seconds behind, is now rejected, and the server challenge that would remove the clock dependency is still missing.",
+  "headline": "The PR adds sound `jti` replay and `iat` freshness checks for ABCA PoP JWTs.",
+  "summary": "The PR makes `AttestationBasedClientAuthenticator` reject Client Attestation PoP JWTs whose `iat` is outside a 10s lifetime plus 15s skew window. It also records each PoP `jti` in `SingleUseObjectProvider` so a PoP can only be used once. The replay entry is written only after the PoP signature verifies, the key is scoped by realm and issuer, and the lifespan covers the inclusive end of the freshness window. The logic mirrors `DPoPUtil` and I found nothing that must change.",
+  "eudi": "EUDI wallets must now mint a new PoP for every PAR, token and refresh request, and a wallet that reuses one PoP for PAR and token is rejected. The PR's own HAIP tests did that until this change, and `CLIENT_AUTH_ABCA` is still an experimental feature, so no upgrade note is needed.",
   "good": [
-   "The replay entry is written after the PoP signature is verified, so unauthenticated requests cannot use up `jti` values.",
-   "The cache key is namespaced by `abca-pop`, the realm id and the issuer, and the lifespan is clamped to at least one second.",
-   "The HAIP conformance tests now mint a fresh PoP for each token and refresh request."
+   "The replay entry is stored only after the PoP signature check, so unsigned junk cannot fill the cache or block a real `jti`.",
+   "The cache key includes a namespace, the realm id and the issuer, so ABCA entries cannot collide with DPoP entries or other realms.",
+   "The lifespan adds one second to match the JPA `expire <= now` rule, so a PoP accepted at the last second of the window cannot be replayed."
   ],
   "findings": [
    {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java",
-    "line": 550,
-    "title": "No test replays a PoP near the end of its accepted window.",
-    "impact": "A later edit to the lifespan arithmetic could let a captured PoP be replayed between second 10 and second 25 after `iat`, and no test would notice.",
-    "detail": "Copilot raised this in review and the tests still lack it. `testClientAttestationPoPReplayRejected` replays right away, so it would still pass if the cache entry expired after only `DEFAULT_POP_LIFETIME_SECONDS`. The current code is correct. The gap is that nothing pins it down. No test covers an `iat` in the future within the skew either.",
-    "fix": "Add a test that builds a PoP with `iat` about 10 seconds in the past, uses it once, pauses about 3 seconds and checks that the replay fails with `already been used`. Keep the `iat` well away from the 25 second limit, because the browser logins between the two requests eat into the window. Add one case with `iat` slightly in the future.",
+    "severity": "nit",
+    "file": "tests/base/src/test/java/org/keycloak/tests/oid4vc/abca/OIDCAttestationBasedClientAuthenticationTest.java",
+    "line": 327,
+    "title": "The replay test mints its PoP before two browser logins.",
+    "impact": "On a slow CI runner the replay can arrive more than 25 seconds after `iat` and the test fails with the wrong error.",
+    "detail": "`testClientAttestationPoPReplayRejected` builds `attestationPoPJwt` and then runs two `authorize()` calls, each with a logout and a full browser login, before the replay request. If those take longer than `DEFAULT_POP_LIFETIME_SECONDS + DEFAULT_POP_CLOCK_SKEW_SECONDS`, the server answers `not fresh enough` and the assertion on `already been used` fails.",
+    "fix": "Mint the PoP after the first `authorize()` call, right before the first token request. Then only one login lies between `iat` and the replay.",
     "context": [
      [
       "+",
       null,
-      545,
-      "        // Namespace + realm isolate ABCA PoP jtis from other single-use entries and other realms"
+      322,
+      "        var ctx = new OID4VCTestContext(abcaClient, sdJwtTypeCredentialScope);"
      ],
      [
       "+",
       null,
-      546,
-      "        String realmId = session.getContext().getRealm().getId();"
+      323,
+      "        ctx.putAttachment(CLIENT_ATTESTER_ATTACHMENT_KEY, attester);"
      ],
      [
       "+",
       null,
-      547,
-      "        String hashKey = \"abca-pop\\n\" + realmId + \"\\n\" + attestationPoPJwt.getId() + \"\\n\" + attestationPoPJwt.getIssuer();"
+      324,
+      ""
      ],
      [
       "+",
       null,
-      548,
-      "        String hashString = Hex.encodeHexString(HashUtils.hash(\"SHA1\", hashKey.getBytes(StandardCharsets.UTF_8)));"
+      325,
+      "        var kw = wallet.getRSAKeyPair(ctx);"
      ],
      [
       "+",
       null,
-      549,
-      "        // +1 covers the inclusive freshness boundary where JPA treats expire <= now as expired"
+      326,
+      "        String attestationJwt = wallet.buildClientAttestationJWT(ctx, kw);"
      ],
      [
       "+",
       null,
-      550,
-      "        int lifespan = Math.max(1, (int) (attestationPoPJwt.getIat() + DEFAULT_POP_LIFETIME_SECONDS"
+      327,
+      "        String attestationPoPJwt = wallet.buildClientAttestationPoPJWT(ctx, kw);"
      ]
     ]
    }
@@ -315,15 +315,16 @@
    {
     "ref": "t4456247536",
     "status": "disagree",
-    "point": "The 15 second skew is a fixed value and not a default, and phones with wrong clocks may need it to be configurable.",
-    "answer": "The fixed window is deliberate and equals the DPoP window, which `DPoPUtil.Validator` also sets from constants without a setter. A HAIP wallet whose clock is outside that window already fails the DPoP check on the same token request, so a setting for ABCA alone gains little. The remedy the ABCA draft offers for bad device clocks is the server challenge, which the description leaves for a later PR.",
+    "point": "The 15 second clock skew should be configurable because many managed mobile devices have wrong clocks.",
+    "answer": "In HAIP deployments a setting for ABCA alone would not help those devices. HAIP wallets must send a DPoP proof on the same token request, and `DPoPUtil.Validator` always uses the fixed 10s lifetime and 15s skew with no way to change them (`DPoPUtil.java:522`), so a wallet whose clock runs more than 15 seconds ahead or 25 seconds behind already fails there. The fix for unreliable wallet clocks is the server provided challenge from the ABCA draft, which the description keeps out of scope.",
     "kind": "thread",
     "where": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java:117",
     "authors": [
      "dominikschlosser"
     ],
     "url": "https://github.com/keycloak/keycloak/pull/54367#discussion_r4456247536",
-    "date": "2026-11-03"
+    "date": "2026-11-03",
+    "last": 4466743067
    }
   ],
   "model": "claude-opus-5-5",
@@ -332,16 +333,15 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Added an answer for `t4456247536`, which the draft left without one, as `disagree` because the author's reply shows the window is deliberate and `DPoPUtil.Validator` confirms that DPoP uses the same fixed values.",
-    "Rewrote the fix of the followup test finding, because a PoP with `iat` 20 seconds in the past leaves only 5 seconds for two browser logins and the test would fail with `not fresh enough` on a slow run.",
-    "Rewrote `eudi` and trimmed the third good point, because the claim about what EUDI wallets already do cannot be checked from this code, and `eudi` now names the wallet behaviours that the PR rejects.",
-    "Shortened the summary to four sentences to fit the format, without changing its content."
+    "I reworded the fix of the replay test nit, because `authorize()` logs the holder out before each login (line 405), so fetching both authorization codes first would likely invalidate the first code.",
+    "I corrected the clock limit in the answer to `t4456247536`, because the window at `DPoPUtil.java:451` is asymmetric and rejects a clock more than 15 seconds ahead or 25 seconds behind.",
+    "I added a subject and backticks to the headline to match the style rules."
    ]
   },
-  "sha": "01f8da570acf44e8f3b8572fb785bafb86ffa4f5",
+  "sha": "92715fc542d83a47599eb881b194dc3bbe73df9a",
   "notes": [],
   "discussed": "2026-11-04T11:12:36Z",
-  "date": "2026-11-11"
+  "date": "2026-12-04"
  },
  "54282": {
   "sha": "4cadfdfee81323305f47a1279249848a337b099f",
@@ -1650,130 +1650,153 @@
  },
  "53588": {
   "verdict": "comment",
-  "headline": "The derived idle timeout equals the refresh interval for intervals of 30 days or more.",
-  "summary": "The PR caps each OID4VCI refresh token at the smaller of the credential expiry and a configurable idle timeout, which restarts on every refresh. It validates the chain of refresh interval, idle timeout and credential lifetime against the merged state on update, and it keeps the rotation record until the latest expiry in the token family. The code matches the description and the earlier review points are fixed. One gap should be closed here: the derived default and the validation allow an idle timeout equal to the refresh interval, and then the refresh token expires just before the credential it should renew.",
-  "eudi": "EUDI issuers get a bounded refresh token by default, so a wallet that is lost or stops refreshing loses refresh rights after 30 days instead of after the full credential lifetime. Issuers with a refresh interval of 30 days or more should set an explicit idle timeout above the interval until the default leaves slack.",
+  "headline": "The backend is sound, but the Admin Console pins a 30 day idle timeout.",
+  "summary": "The PR caps every OID4VCI refresh token at the earlier of the credential record expiry and now plus a configurable idle timeout, so each refresh restarts the window. It validates the chain interval <= idle timeout <= lifetime on the merged state that an update persists, applies the protocol defaults to that merged state, and keeps the rotation record until the latest expiry in the token family. The backend default now leaves slack above the refresh interval. The Admin Console bypasses it: it fixes the idle field at its value on mount and submits it, so an admin who sets the refresh interval to 30 days there stores an idle timeout equal to the interval.",
+  "eudi": "EUDI issuers get bounded refresh tokens by default, so a lost or idle wallet loses refresh rights after 30 days instead of after the full credential lifetime. Issuers who set a monthly refresh interval in the Admin Console should check the stored idle timeout until the form stops pinning it.",
   "good": [
-   "The rotation record keeps the maximum family expiry and carries it forward, so lowering the idle timeout cannot reopen replay of a consumed parent token.",
-   "`ClientScopeResource.update` now applies protocol defaults first and validates the merged state that is actually persisted.",
-   "The tests cover idle expiry, restart on refresh, the derived default, partial updates and replay after descendants expire."
+   "`flushRotationRecord` carries `maxFamilyExpiration` forward, and `testReplayedTokenRejectedAfterDescendantsExpired` proves that a consumed parent stays rejected after its shorter lived children expire.",
+   "`ClientScopeResource.update` now validates and persists the same merged state, and `testPartialUpdateKeepsStoredOID4VCAttributes` pins that a stored lifetime and configuration ID survive a partial update.",
+   "The backend default `min(lifetime, max(30 days, 2 * interval))` in `CredentialScopeModel.getRefreshIdleTimeoutInSeconds` leaves room for a wallet that refreshes after the credential expired."
   ],
   "findings": [
    {
     "severity": "minor",
-    "file": "server-spi-private/src/main/java/org/keycloak/models/oid4vci/CredentialScopeModel.java",
-    "line": 249,
-    "title": "The derived idle timeout equals the refresh interval when the interval is 30 days or more.",
-    "impact": "An issuer with a refresh interval of 30 days or more gets wallets that fail with `invalid_grant` when they refresh once the credential has expired, also for existing scopes after the upgrade.",
-    "detail": "The default is `max(min(30 days, lifetime), interval)`, so it equals the interval for every interval of 30 days or more. Existing scopes have no stored idle timeout and get this default after the upgrade. The refresh token gets `exp = now + idleTimeout` at the token endpoint in `OID4VCIRefreshTokenProvider.getExpiration`. The credential gets `exp` from the later credential request plus the refresh interval in `OID4VCIssuerEndpoint.getVCToSign`. With equal values the refresh token never outlives the credential, so a refresh after credential expiry always fails. The documented cycle in `vc-issuer-configuration.adoc` is exactly that: the credential expires, then the wallet refreshes. Before this PR the refresh token lived for the full credential lifetime, so these wallets could refresh. The check at `OID4VCLoginProtocolFactory.java:466` and the form in `ScopeForm.tsx` also accept equality, and the error text says the token stays valid at least as long as the interval. That reason does not hold, because the credential expiry is counted from a later point than the token expiry. Only the `RANDOMIZE` and coarse `ROUND` time claim strategies hide this, because they move the credential expiry earlier. `testIdleTimeoutDefaultIsAtLeastRefreshInterval` pins the equal value. The comment at `OID4VCIssuerEndpoint.java:1828` still says the refresh token uses the full credential lifetime.",
-    "fix": "Derive the default with slack above the interval, for example `min(lifetime, max(30 days, 2 * interval))`, in `getRefreshIdleTimeoutInSeconds` and in `computeRefreshIdleTimeoutDefault`. State in the help text and the admin guide that an idle timeout equal to the interval leaves no time to refresh after expiry. Adjust the test and the stale comment in `getVCToSign`.",
+    "file": "js/apps/admin-ui/src/client-scopes/details/ScopeForm.tsx",
+    "line": 780,
+    "title": "The Admin Console submits its idle timeout default from mount time, so a 30 day interval stores an equal idle timeout.",
+    "impact": "An admin who sets the refresh interval to 30 days in the Admin Console gets a stored idle timeout of 30 days, and wallets that refresh after their credential expired get `invalid_grant`.",
+    "detail": "The idle field gets `defaultValue: computeRefreshIdleTimeoutDefault()`. React Hook Form uses that value only when the `Controller` mounts. On a new scope that is 30 days, from the one year lifetime and the 7 day interval. On an existing scope the OID4VCI block mounts after the stored values are loaded, so the value follows the stored lifetime and interval. After the mount the field no longer follows the interval. On a new scope, an interval above 15 and below 30 days stores 30 days, where the admin guide promises twice the interval. At exactly 30 days `notSmallerThanRefreshInterval` accepts the equal value, and `onSubmit` sends `vc.refresh_idle_timeout_in_seconds=2592000` explicitly. The backend therefore never applies its default, which would be 60 days. Above 30 days the form shows a validation error, so that case is visible. The refresh token is minted at the token endpoint and the credential later with `exp` = issuance + interval, so with the default time claim strategy the token expires first. This is the case that the earlier AI review on this PR raised, and the admin never chose the equal value. The Playwright test `should validate refresh idle timeout against lifetime and refresh interval` asserts the pinning at line 368 of `oid4vci-client-scope.spec.ts`: after the lifetime is set to one day, the idle field still holds 30 days and Save is disabled. That does not make it right, because the admin guide describes a derived default for a value that is not set, and the form never leaves the value unset. Any unrelated edit of a scope without a stored idle timeout also pins the current default, so a later REST change of the interval to 30 days reaches the same state.",
+    "fix": "Leave the idle field empty when no value is stored and show the derived value as a hint, so that `removeEmptyOid4vcAttributes` drops it and the backend derives it. Or recompute the default while the field is untouched. Adjust `oid4vci-client-scope.spec.ts` to match, both the expectation of `30` and the assertion that the 30 day default exceeds a one day lifetime.",
     "context": [
      [
-      " ",
-      235,
-      244,
-      "    }"
-     ],
-     [
-      " ",
-      236,
-      245,
-      ""
+      "+",
+      null,
+      775,
+      "              label={t(\"credentialRefreshIdleTimeout\")}"
      ],
      [
       "+",
       null,
-      246,
-      "    public Integer getRefreshIdleTimeoutInSeconds() {"
+      776,
+      "              labelIcon={t(\"credentialRefreshIdleTimeoutHelp\")}"
      ],
      [
       "+",
       null,
-      247,
-      "        return Optional.ofNullable(clientScope.getAttribute(VC_REFRESH_IDLE_TIMEOUT_IN_SECONDS))"
+      777,
+      "              units={[\"second\", \"minute\", \"hour\", \"day\"]}"
      ],
      [
       "+",
       null,
-      248,
-      "                .map(Integer::parseInt)"
+      778,
+      "              min={1}"
      ],
      [
       "+",
       null,
-      249,
-      "                .orElseGet(() -> Math.max("
+      779,
+      "              controller={{"
+     ],
+     [
+      "+",
+      null,
+      780,
+      "                defaultValue: computeRefreshIdleTimeoutDefault(),"
      ]
     ]
    },
    {
     "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/services/resources/admin/ClientScopeResource.java",
-    "line": 144,
-    "title": "A partial update still resets omitted OID4VCI attributes to their defaults.",
-    "impact": "A script that sends only one changed timeout to an OID4VCI scope silently resets the stored lifetime to one year and the credential configuration ID to the scope name.",
-    "detail": "`addClientScopeDefaults(rep)` fills the defaults into the submission, and `RepresentationToModel.updateClientScope` then writes every submitted entry over the stored one. `OID4VCLoginProtocolFactory.addClientScopeDefaults` puts `vc.expiry_in_seconds` when it is absent and always puts `vc.credential_configuration_id`, which falls back to the scope name. The validation now sees the same state that is persisted, so the checks are consistent. The reset itself existed before this PR. The PR makes partial updates a tested path with `testPartialUpdateValidatedAgainstStoredIdleTimeout` and now also accepts an update without a name. A changed configuration ID breaks refresh for issued tokens, because their authorization details name the old ID.",
-    "fix": "In a later PR, apply the protocol defaults to the merged state instead of the submission, so stored values win over defaults. Add a partial update test with a stored lifetime and configuration ID that differ from the defaults.",
+    "file": "docs/documentation/server_admin/topics/oid4vci/vc-issuer-configuration.adoc",
+    "line": 417,
+    "title": "The changed refresh token lifetime on upgrade has no upgrade or release note.",
+    "impact": "An issuer that upgrades with default settings sees wallets that were offline for more than 30 days fail with `invalid_grant`, and no note explains why.",
+    "detail": "Before this PR an OID4VCI refresh token lived until the credential record expired, by default one year. After the upgrade every newly minted token gets the derived 30 day idle timeout, also for existing scopes that never set `vc.refresh_idle_timeout_in_seconds`. The admin guide describes the new setting, but neither the upgrading guide nor the release notes mention the changed default. The feature is preview, so the change is allowed, but operators should learn about it before wallets start failing.",
+    "fix": "Add a short entry to the next upgrading guide. It should name the new attribute and the 30 day default, and say how to restore the old behaviour by setting the idle timeout to the credential lifetime.",
     "context": [
      [
-      "+",
+      "@",
       null,
-      139,
-      "        LoginProtocolFactory loginProtocolFactory = //"
+      null,
+      "@@ -414,6 +414,10 @@ After selecting the OID4VCI protocol, the following configuration fields become"
+     ],
+     [
+      " ",
+      414,
+      414,
+      "| `604800` seconds (7 days), or credential lifetime if shorter"
+     ],
+     [
+      " ",
+      415,
+      415,
+      "| How often the wallet should refresh the credential. This sets the expiration (`exp` claim) of the issued VC JWT. If not explicitly set, defaults to 7 days or the credential lifetime, whichever is smaller. The credential can be refreshed using the refresh token as long as the credential lifetime has not expired. Must not exceed the credential lifetime."
+     ],
+     [
+      " ",
+      416,
+      416,
+      ""
      ],
      [
       "+",
       null,
-      140,
-      "                (LoginProtocolFactory) session.getKeycloakSessionFactory().getProviderFactory(LoginProtocol.class,"
-     ],
-     [
-      "+",
-      null,
-      141,
-      "                                                                                              rep.getProtocol());"
-     ],
-     [
-      "+",
-      null,
-      142,
-      "        // Fill the protocol defaults into the submission first, then validate the exact state the write below"
-     ],
-     [
-      "+",
-      null,
-      143,
-      "        // produces: stored attributes overlaid with the defaulted submission (an explicit null clears the attribute)."
-     ],
-     [
-      "+",
-      null,
-      144,
-      "        Optional.ofNullable(loginProtocolFactory).ifPresent(lp -> lp.addClientScopeDefaults(rep));"
+      417,
+      "| Credential Refresh Idle Timeout"
      ]
     ]
    }
   ],
-  "discussion": [],
+  "discussion": [
+   {
+    "ref": "t4798806099",
+    "status": "open",
+    "point": "The derived idle timeout equalled the refresh interval for intervals of 30 days or more, so the refresh token expired before the credential it should renew.",
+    "answer": "The formula `min(lifetime, max(30 days, 2 * interval))` is now right in both `CredentialScopeModel.getRefreshIdleTimeoutInSeconds` and `computeRefreshIdleTimeoutDefault`, and accepting an equal value that an admin sets on purpose is fine. The Admin Console evaluates the formula only when the idle field mounts and then submits that value, so an admin who sets a 30 day interval stores a 30 day idle timeout without choosing it. The finding on `ScopeForm.tsx` line 780 covers that.",
+    "kind": "thread",
+    "where": "server-spi-private/src/main/java/org/keycloak/models/oid4vci/CredentialScopeModel.java:249",
+    "authors": [
+     "Awambeng"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/53588#discussion_r4800510006",
+    "date": "2026-12-04",
+    "last": 4800510006
+   },
+   {
+    "ref": "t4798806109",
+    "status": "fixed",
+    "point": "A partial update reset omitted OID4VCI attributes such as the lifetime and the credential configuration ID to their defaults.",
+    "answer": "Fixed. `ClientScopeResource.update` at lines 155 to 159 now overlays the submission on the stored attributes, applies `addClientScopeDefaults` to that merged state, then validates and persists it, so `putIfAbsent` and the configuration ID lookup see the stored values. `testPartialUpdateKeepsStoredOID4VCAttributes` covers a stored two year lifetime and a custom configuration ID.",
+    "kind": "thread",
+    "where": "services/src/main/java/org/keycloak/services/resources/admin/ClientScopeResource.java:144",
+    "authors": [
+     "Awambeng"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/53588#discussion_r4800512744",
+    "date": "2026-12-04",
+    "last": 4800512744
+   }
+  ],
   "model": "claude-opus-5-5",
-  "effort": "medium",
+  "effort": "high",
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Raised the idle timeout finding from followup to minor, because the derived default itself equals the interval for intervals of 30 days or more and existing scopes get it after the upgrade.",
-    "Moved that finding from `OID4VCLoginProtocolFactory.java:466` to `CredentialScopeModel.java:249`, where the default is derived, and kept the validation line in the detail.",
-    "Removed the claim that `TimeClaimNormalizer` pushes the credential expiry further out, because `randomize` subtracts and `round` truncates, so both move the expiry earlier.",
-    "Removed the statement that default settings are not affected, because an unset idle timeout with an interval of 30 days or more yields the equal value.",
-    "Changed the fix of that finding to add slack in the derived default, because a help text change alone leaves upgraded scopes broken.",
-    "Added a followup that a partial update resets omitted OID4VCI attributes to defaults, which I verified in `addClientScopeDefaults` and `updateClientScope`.",
-    "Changed the verdict from approve to comment and rewrote the headline, the summary and the EUDI note to match the minor finding."
+    "I narrowed the last summary sentence to an admin who sets the interval to 30 days in the form, because an existing scope that already stores a 30 day interval mounts the idle field at 60 days.",
+    "I added to the minor finding that an existing scope mounts the OID4VCI block after the stored values are loaded, because that limits the problem to intervals changed after the mount.",
+    "I added the ranges around the failing case to the minor finding, because between 15 and 30 days a new scope only departs from the documented default and above 30 days the form shows an error.",
+    "I qualified the claim that the token expires first with the default time claim strategy, because rounding or randomizing the issuance time can move the credential expiry earlier.",
+    "I named the earlier AI review on this PR in the minor finding, because the open thread needs the finding to say who raised the point.",
+    "I cited the Playwright test that asserts the pinned default and said why it is still wrong, and I extended the fix to both spec places, because the spec makes the behaviour look intended.",
+    "I rewrote the answer for `t4798806099` to three sentences that also credit the corrected `computeRefreshIdleTimeoutDefault`, because the draft answer had four sentences and said only the backend was fixed."
    ]
   },
-  "sha": "001b758af2e890cac430d5057090da0803984caf",
+  "sha": "b18353e7211775d6c22bc60350d3fa4ec834b56f",
   "notes": [],
-  "discussed": "2026-10-06T15:37:03Z",
-  "date": "2026-11-03"
+  "discussed": "2026-12-04T13:36:16Z",
+  "date": "2026-12-04"
  },
  "53894": {
   "sha": "5cbed3777a2c5c94b42eca2a6fda821330aa3da4",
@@ -3157,83 +3180,96 @@
   "date": "2026-11-03"
  },
  "54638": {
-  "verdict": "comment",
-  "headline": "Several JWT proofs sharing one key attestation now yield duplicate credentials per key.",
-  "summary": "The PR makes `JwtProofValidator` return every key in `attested_keys` and makes the endpoint issue one credential per returned key, which also takes effect for the unchanged `attestation` proof type. It resolves a numeric proof `kid` as a position in `attested_keys` and caps the batch by credentials instead of proofs. The fan out is clean, and each credential is built separately, so salts and generated ids stay unique. One case is new and wrong: several JWT proofs that carry the same key attestation each add the full attested key list, so the wallet gets duplicate credentials for the same keys.",
-  "eudi": "EUDI wallets that send one proof with a WUA listing several keys now receive one PID or attestation per key, which batch issuance and unlinkability under the ARF need. Wallets that send one JWT proof per key with the same WUA get linkable duplicates when `batch_size` is larger than the number of proofs, unless the scope sets `vc.key_attestation.proof_key_index` to 0, which rejects such requests anyway.",
+  "verdict": "approve",
+  "headline": "Issues one credential per attested key and resolves numeric `kid` by position, ready to merge.",
+  "summary": "The PR makes `JwtProofValidator` return every key in `attested_keys` and makes the credential endpoint build one credential per returned key, for both the `jwt` and the `attestation` proof types. A numeric proof `kid` without an exact match resolves to the key at that position, and the batch limit now applies to credentials instead of proofs. Keys that an earlier proof in the same request already bound are skipped by JWK thumbprint, so the duplicate credentials from the earlier review no longer occur. The signature check against the resolved key and the trust check on the key attestation still guard every path, and I found nothing that must change.",
+  "eudi": "EUDI wallets that send one proof with a WUA listing several keys now get one PID or attestation per key up to the realm `batch_size`, as batch issuance and unlinkability under the ARF need. When the scope sets `vc.key_attestation.proof_key_index` to 0, the proof must be signed by `attested_keys[0]`, so a wallet has to send that single proof and a request with a further proof signed by another attested key is rejected.",
   "good": [
-   "Proof validation now returns the keys and the endpoint does the binding, so one proof can fan out into several credentials without duplicating mapper logic.",
-   "Positional `kid` resolution still needs a signature from the resolved attested key, and an exact `kid` match takes precedence, so a positional `kid` cannot select a key the signer does not hold.",
-   "End to end tests cover multi key issuance for both the `jwt` and `attestation` proof types and check each `cnf` key in order."
+   "Each extra credential is built by a fresh `getVCToSign` call, so salts, `jti` values and generated ids stay distinct per credential.",
+   "Thumbprint deduplication across proofs closes the duplicate credential case, and the verified nonce of a fully deduplicated proof is still checked and consumed.",
+   "Positional `kid` resolution is safe because the proof signature is always verified against the resolved attested key."
   ],
   "findings": [
    {
-    "severity": "minor",
+    "severity": "followup",
     "file": "services/src/main/java/org/keycloak/protocol/oid4vc/issuance/OID4VCIssuerEndpoint.java",
-    "line": 1056,
-    "title": "Several JWT proofs carrying the same key attestation produce duplicate credentials per attested key.",
-    "impact": "In a realm with `batch_size` 10, a wallet that sends three JWT proofs, each signed by one key and each carrying the same WUA with those three keys, gets nine credentials, three bound to each key, instead of three unlinkable ones.",
-    "detail": "The endpoint calls `prepareCredentials` once per proof. `JwtProofValidator.validateSingleJwtProof` now returns the whole `attested_keys` list for every proof that has a `key_attestation`. Each proof therefore adds one context per attested key, and the cap at line 1064 only cuts the list at `batch_size`. Before this PR the same request produced one credential per proof, and it was the only way to get several credentials through JWT proofs when a key attestation is required, so existing wallets may still use it. The duplicates share a `cnf` key, so a wallet that stores them as separate one time credentials becomes linkable. The result is only right when the number of proofs equals `batch_size`, because the cut then keeps exactly the keys of the first proof. The new tests send one proof per request, so this case is not covered.",
-    "fix": "Skip keys that an earlier proof in the same request already bound, compared by key material or JWK thumbprint, before building the credential body. Keep collecting the verified nonce of a proof even when all its keys were already bound. Add an end to end test with two JWT proofs that carry the same attestation and assert two credentials with distinct `cnf` keys.",
+    "line": 1070,
+    "title": "No test covers the new credential cap when attested keys exceed `batch_size`.",
+    "impact": "A WUA with more keys than the realm `batch_size` relies on this cap, and a regression would issue more credentials than the operator allowed without any test failing.",
+    "detail": "`testCompleteSdJwtIssuanceWithMultipleAttestedKeys` uses two keys with the default limit of 2, and the deduplication test uses a limit of 10, so the truncation at line 1070 and the nonce collection after it never run with a cut.",
+    "fix": "Add an end to end test with three attested keys and `batch_size` 2 that asserts two credentials bound to `attested_keys[0]` and `attested_keys[1]` and that the nonce is consumed.",
     "context": [
      [
-      "+",
-      null,
-      1054,
-      "                    // Creating credentials with keybinding to the current proof"
+      " ",
+      1064,
+      1065,
+      "                credentialRequest.setProofs(originalProofs);"
      ],
      [
       " ",
-      1058,
-      1055,
-      "                    credentialRequest.setProofs(proofForIteration);"
+      1065,
+      1066,
+      "            }"
      ],
      [
-      "-",
-      1059,
-      null,
-      "                    VCIssuanceContext vcIssuanceContext = prepareCredential(authResult, supportedCredential, tokenAuthDetail, credentialRequest, eventBuilder);"
+      " ",
+      1066,
+      1067,
+      "        }"
      ],
      [
-      "-",
-      1060,
-      null,
-      "                    vcIssuanceContexts.add(vcIssuanceContext);"
-     ],
-     [
-      "-",
-      1061,
-      null,
-      "                    verifiedProofCNonces.putAll(vcIssuanceContext.getVerifiedCNonces());"
+      " ",
+      1067,
+      1068,
+      ""
      ],
      [
       "+",
       null,
-      1056,
-      "                    vcIssuanceContexts.addAll(prepareCredentials(authResult, supportedCredential, tokenAuthDetail, credentialRequest, eventBuilder));"
+      1069,
+      "        // A proof can bind several attested keys, so the limit applies to credentials, not proofs."
+     ],
+     [
+      "+",
+      null,
+      1070,
+      "        if (vcIssuanceContexts.size() > maxBatchSize) {"
      ]
     ]
    }
   ],
-  "discussion": [],
+  "discussion": [
+   {
+    "ref": "t4798797034",
+    "status": "fixed",
+    "point": "Several JWT proofs that carry the same key attestation each added the full attested key list, so the wallet got duplicate credentials per key.",
+    "answer": "This is fixed. `prepareCredentials` now filters keys through `getUnboundKeys` with a per request thumbprint set at `OID4VCIssuerEndpoint.java:1746`, and still collects the nonce of a proof whose keys were all bound at line 1748. `testMultipleJwtProofsWithSameAttestationBindEachKeyOnce` sends two proofs with the same attestation under `batch_size` 10 and asserts two credentials with distinct `cnf` keys.",
+    "kind": "thread",
+    "where": "services/src/main/java/org/keycloak/protocol/oid4vc/issuance/OID4VCIssuerEndpoint.java:1056",
+    "authors": [
+     "Awambeng"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/54638#discussion_r4799668686",
+    "date": "2026-12-04",
+    "last": 4799668686
+   }
+  ],
   "model": "claude-opus-5-5",
   "effort": "high",
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Dropped the followup about the default limit of 2 without `batch_credential_issuance`. The fallback existed before this PR, a wallet that attests two keys asked for two credentials so no production harm follows, and the proposed limit of 1 would go against the Appendix F.1 and F.3 recommendation to issue one credential per attested key.",
-    "Shortened the headline because the draft headline had 16 words.",
-    "Corrected the summary. `AttestationProofValidator` is unchanged and already returned all attested keys, and the endpoint change is what makes them all bound. Cut the summary to four sentences and removed the claim about key data across users, which the code does not speak to.",
-    "Kept the duplicate credential finding at minor after confirming it at lines 1056 and 1064 and in `JwtProofValidator.validateSingleJwtProof`. Put the impact into one sentence, added that the result is only right when the number of proofs equals `batch_size`, and narrowed the test claim to the new tests.",
-    "Reworded the fix of that finding. `jwkMaterialEquals` is private to `JwtProofValidator`, and the nonce lives on the first context of each proof, so a dedupe that drops contexts must still collect that nonce.",
-    "Extended the EUDI note with the fact that a scope with `vc.key_attestation.proof_key_index` 0 rejects proofs signed by a later attested key, so such realms never reach the duplicate case."
+    "I rewrote the second `eudi` sentence because the draft said wallets that send one JWT proof per key with the same WUA still get one credential per key, but with `vc.key_attestation.proof_key_index` set to 0 `validateProofKeyAttestation` rejects a proof signed by `attested_keys[1]` at `JwtProofValidator.java:401`.",
+    "I removed the fifth `summary` sentence about the #53476 commits because the summary may have at most four sentences and its claim was loose, since `ClientScopeAdapter.setAttribute` only drops ASCII whitespace values and a value such as U+2003 is rejected instead.",
+    "I put `kid` in backticks in the headline because code names belong in backticks.",
+    "I added \"up to the realm `batch_size`\" to the first `eudi` sentence because the cap at `OID4VCIssuerEndpoint.java:1070` cuts the credentials to `batch_size`, which defaults to 2."
    ]
   },
-  "sha": "2eaf2851159b043d9f4271628e859eacde07b0d8",
+  "sha": "738fbd5625dc2e8dc95b56b8d858bfbcd02f01bb",
   "notes": [],
-  "discussed": "",
-  "date": "2026-11-05"
+  "discussed": "2026-12-04T12:17:13Z",
+  "date": "2026-12-04"
  },
  "54656": {
   "verdict": "approve",
@@ -5131,6 +5167,139 @@
   "sha": "71d8a8f3da8fefa5a7b78ea893f542dffdbbf2fd",
   "notes": [],
   "discussed": "",
+  "date": "2026-12-04"
+ },
+ "55811": {
+  "verdict": "approve",
+  "headline": "Correct backport that keeps the custom truststore type next to a PEM server certificate.",
+  "summary": "The PR limits the PEM certificate precedence check in `filterOtherStoreType` to key stores, so `trust-store.other.type` is mapped again when `https-certificate-file` is set. This matches `dispatchStoreFile` and `dispatchStoreProperty`, which already apply the check only for `StoreRole.KEY_STORE`, so the type, path and password of a custom truststore are now mapped together. The management trust store mapper also no longer looks at the HTTP certificate option, which it never should have. I found nothing that must change.",
+  "eudi": "There is no direct effect on OpenID4VC flows. Deployments that use a PEM server certificate together with a JCEKS or BCFKS truststore for mTLS client certificate checks start up again.",
+  "good": [
+   "The fix reuses the existing `StoreRole` enum and makes `filterOtherStoreType` consistent with the other dispatch helpers.",
+   "New tests cover both the HTTP and the inherited management trust store, while the existing tests still show that PEM wins over a custom key store type.",
+   "The change is small and safe for a release branch backport."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "30da238a21974f637aeba29fc28f699249557439",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-04"
+ },
+ "55751": {
+  "verdict": "approve",
+  "headline": "Correct reorder that stops assertions with a wrong audience from consuming their jti.",
+  "summary": "The PR moves the audience check in `JWTAuthorizationGrantType` ahead of `validateTokenActive`, so an assertion rejected for its audience no longer reaches `validateTokenReuse` and is not written to the single-use cache. `validateTokenAudience` only reads the token and no client policy executor sets or reads audience state, so the move changes nothing except which error wins when an assertion has several problems. The new test covers the main behaviour on both the plain JWT grant IdP and the OIDC IdP subclass and now restores the client through `realm.updateClientWithCleanup`.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. Deployments that use the JWT Authorization Grant next to wallet issuance no longer lose a valid assertion when it is first sent to a realm or client that rejects its audience.",
+  "good": [
+   "The fix is a minimal reorder that matches the existing order for signature checks, which already ran before the jti was stored.",
+   "The cache key format is left alone on purpose, which avoids a replay window during rolling upgrades.",
+   "`testInvalidAudienceDoesNotConsumeJti` checks rejection, later acceptance and replay detection with the same assertion."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "tests/base/src/test/java/org/keycloak/tests/oauth/AbstractJWTAuthorizationGrantTest.java",
+    "line": 390,
+    "title": "`testCustomAudiences` still restores the client through a hand built `ManagedClient`.",
+    "impact": "No test fails today, but if the realm stops being recreated before each method, the leftover `allowed-aud1` audience makes `testInvalidAudienceDoesNotConsumeJti` fail at its first assertion.",
+    "detail": "`ManagedClient.updateWithCleanup` only marks the object dirty, and the registry only cleans up instances it deployed itself. The audience attribute set in `testCustomAudiences` is therefore never restored by this code. `testCustomAudiencesWithClientId` in `OIDCIdentityProviderJWTAuthorizationGrantTest` has the same pattern at line 82. The gap is hidden today because each concrete test class declares a second `@InjectRealm` field with a different config class. `RealmSupplier.compatible` rejects that, so `Registry.destroyIncompatibleInstances` removes the realm and its clients before every method. This predates the PR and was raised by jamesconwaydev in the conversation.",
+    "fix": "Use `realm.updateClientWithCleanup(\"test-app\", ...)` in both tests and drop the now unused `ClientResource`, `ManagedClient` and `AdminApiUtil` imports.",
+    "context": [
+     [
+      " ",
+      null,
+      385,
+      ""
+     ],
+     [
+      " ",
+      null,
+      386,
+      "    @Test"
+     ],
+     [
+      " ",
+      null,
+      387,
+      "    public void testCustomAudiences() throws Exception {"
+     ],
+     [
+      " ",
+      null,
+      388,
+      "        // set attribute for custom audiences"
+     ],
+     [
+      " ",
+      null,
+      389,
+      "        ClientResource clientResource = AdminApiUtil.findClientByClientId(realm.admin(), \"test-app\");"
+     ],
+     [
+      " ",
+      null,
+      390,
+      "        ManagedClient client = new ManagedClient(clientResource.toRepresentation(), clientResource);"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6161310273",
+    "status": "fixed",
+    "point": "The reorder looks right, only the case where the same audience is valid in two realms remains for the realm less cache key, and the test should restore the client through `realm.updateClientWithCleanup`.",
+    "answer": "The code agrees with your reading. Without a client audience map, `JWTAuthorizationGrantIdentityProvider#getAllowedAudienceForJWTGrant` returns this realm's issuer and token endpoint, so an assertion for another realm now fails at line 149 of `JWTAuthorizationGrantType.java` before the jti is stored. The test now uses `realm.updateClientWithCleanup` at line 509 of `AbstractJWTAuthorizationGrantTest.java`, and the author says the same audience case was added to #55747.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "jamesconwaydev"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55751#pullrequestreview-6161310273",
+    "date": "2026-12-03",
+    "last": 6161310273
+   },
+   {
+    "ref": "c7396256536",
+    "status": "open",
+    "point": "`testCustomAudiences` still builds a `ManagedClient` by hand, so its audience change is never cleaned up.",
+    "answer": "This holds at line 390, and `testCustomAudiencesWithClientId` in the OIDC subclass has the same pattern at line 82. Nothing fails today because the realm is recreated before each method, and the pattern predates this PR, so a separate one line change is fine. It is listed here as a followup.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "jamesconwaydev"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55751#issuecomment-7396256536",
+    "date": "2026-12-04",
+    "last": 7396256536
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Changed `r6161310273` from `answered` to `fixed`, because the ref asks no question and its one actionable item, the test cleanup, is addressed at line 509.",
+    "Added the cleanup fix to the answer for `r6161310273` and attributed the note on #55747 to the author's reply, because the issue cannot be checked from the checkout.",
+    "Named jamesconwaydev in the followup finding, because a finding that comes from a comment must say who raised it.",
+    "Reworded the impact of the followup, because a leaked `allowed-aud1` would make `testInvalidAudienceDoesNotConsumeJti` fail at its first assertion and could not make it pass for the wrong reason.",
+    "Added to the followup and to the answer for `c7396256536` why nothing fails today, because the two `@InjectRealm` fields with different config classes make the registry recreate the realm before every method.",
+    "Added line 82 for `testCustomAudiencesWithClientId` to the followup and to the answer for `c7396256536`, so the second place is easy to find.",
+    "Tightened the `eudi` text to assertions whose audience is rejected, because an audience that is valid in two realms still shares one jti cache entry."
+   ]
+  },
+  "sha": "a944469b14bab0568242bf44fc32d6ed173712da",
+  "notes": [],
+  "discussed": "2026-12-04T00:00:24Z",
   "date": "2026-12-04"
  }
 }
