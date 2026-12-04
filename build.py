@@ -229,10 +229,11 @@ def review_export(rv):
             "answers": [reply_export(d, seen) for d in rv.get("discussion", []) if postable(d, seen)],
             "findings": [{"id": k, "severity": f["severity"], "path": f["file"], "line": f["line"], "inDiff": bool(f["file"]) and in_diff(f),
                           "body": quiet(markdown(f))} for k, f in enumerate(sorted_findings(rv))]}
-    # The findings the page picks by default. autopost.py posts these for people who request the bot's review.
-    out["picks"] = [f["id"] for f in out["findings"] if f["severity"] in POST_DEFAULT]
     # Findings are picked by position. The page sends the version it shows, so picks from an older review of the same commit don't fit a newer one.
     out["version"] = hashlib.sha256(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
+    # The findings the page picks by default. autopost.py posts these for people who request the bot's review.
+    # They follow from the severities, so they stay out of the version, which the links of earlier posts carry.
+    out["picks"] = [f["id"] for f in out["findings"] if f["severity"] in POST_DEFAULT]
     return out
 
 

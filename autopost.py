@@ -64,6 +64,10 @@ def main():
         if e["sha"] != pr["headRefOid"]:
             print(f"#{n} requests {BOT}, and waits for a review of {pr['headRefOid'][:7]}")
             continue
+        # The bot reviews each commit once, so a draft whose check failed would keep the checked review off GitHub.
+        if ", checked by " not in e["by"]:
+            print(f"#{n} requests {BOT}, and waits for the check of its review")
+            continue
         asker = requester(n)
         if not asker:
             print(f"#{n} requests {BOT}, but GitHub doesn't say who asked")
