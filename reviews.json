@@ -4148,59 +4148,59 @@
  },
  "55621": {
   "verdict": "approve",
-  "headline": "Verified presentations now must match the DCQL query they answer.",
-  "summary": "The PR makes each `CredentialQuery` a `PresentationRequirements`, so the SD-JWT consumer checks the `vct` and every requested claim path against the disclosed payload. A presentation that withholds a mapped claim or the principal claim is now rejected, also for optional credentials. `ClaimPath` replaces the raw pointer list in `ClaimsQuery` and serializes as a claims path pointer. The change is small, matches OID4VP 1.0 \u00a76.4.1 and \u00a78.6, and has integration tests for each rejection path.",
-  "eudi": "EUDI verifiers now actually get the PID claims they ask for, instead of logging in a user whose wallet held back a mapped claim. A mapper on an optional PID claim such as `email` now also fails the login with wallets that used to present such a PID anyway, so admins should only map claims every accepted PID carries.",
+  "headline": "Each credential query now enforces its `vct` and requested claims on the presentation.",
+  "summary": "The PR makes `DcqlQuery.CredentialQuery` the `PresentationRequirements` of the SD-JWT consumer, and the existing `vct` check moves into `checkIfSatisfiedBy`. The new behaviour is that a presentation which withholds a mapped claim is rejected after the issuer signature check. A withheld principal claim was already refused at `complete-auth` by `requirePrincipalClaim`, and the wallet now gets that rejection at the direct post. The change is small and correct, integration tests cover each rejection path, and the remaining gaps are documentation and one lost error message.",
+  "eudi": "EUDI verifiers now actually receive the PID claims they request instead of signing in users whose wallet held back a mapped claim. Admins should map only PID claims that every accepted PID carries, because a mapped optional claim such as `email` now ends the login for every user whose PID lacks it.",
   "good": [
-   "The query sent in the request object is also the check run on the response, so the two cannot drift apart in code.",
-   "The principal claim is checked like any other requested claim, so a wallet that withholds it gets the error at `direct_post` and not only the browser at `complete-auth`.",
-   "Tests cover a withheld mapped claim, a withheld principal claim, an optional credential that withholds its claim, and a credential without mappers."
+   "The claim check runs inside `verifyIssuance` after the issuer signature and disclosure digests are verified, so it only ever sees authentic claims.",
+   "The principal claim is just another requested claim, which retires the TODO for issue 50657 without a special case.",
+   "The tests cover a withheld mapped claim, a withheld principal claim, an optional credential that withholds its claim, and a credential with no claims."
   ],
   "findings": [
    {
     "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java",
-    "line": 82,
-    "title": "Every mapped claim is now mandatory, and the mapper help text and the release notes do not say so.",
-    "impact": "An admin who maps the optional PID claim `email` to the user email locks out every user whose PID has no email.",
-    "detail": "Before this PR a missing claim only left the attribute unset. Now `checkIfSatisfiedBy` rejects the presentation. That matches OID4VP 1.0 \u00a76.4.1, because a conforming wallet already refuses to return a credential that lacks a requested claim. However, the claim help text in `AbstractOID4VPClaimMapper` and the OID4VP section of the 27.0.0 release notes do not say that a mapped claim must be in the presented credential. The admin only learns it from the warning that `directPost` logs when it rejects the presentation. There is no way to mark a claim optional until claim sets are generated. This is the TODO in `checkIfSatisfiedBy`.",
-    "fix": "Say in the claim help text of the mappers and in the OID4VP section of the release notes that every mapped claim must be in the presented credential. Track claim sets as the way to map optional claims.",
+    "file": "services/src/main/java/org/keycloak/broker/oid4vp/mappers/AbstractOID4VPClaimMapper.java",
+    "line": 77,
+    "title": "The claim help text does not say that a mapped claim must now be disclosed.",
+    "impact": "An admin who maps the optional PID claim `email` to the user email blocks every user whose PID has no email, and only finds the reason in the server log.",
+    "detail": "Every claim that a mapper requests is now enforced by `checkIfSatisfiedBy`. This matches OID4VP 1.0 \u00a76.4.1, where a conforming wallet already refuses to return a credential that lacks a requested claim when no `claim_sets` are given. So the PR only changes the outcome for wallets that ignored the query. The help text of the `claim` property and the OID4VP section of the 27.0.0 release notes do not say that a mapped claim must be in the presented credential. The same applies to a credential that accepts several `vct` values, because every accepted type must now carry every mapped claim. The tracker raised this, and the author points to a separate PR for the fix.",
+    "fix": "Say in the `claim` help text and in the release notes that a mapped claim must be in every presented credential, and track `claim_sets` as the way to map optional claims.",
     "context": [
      [
-      "+",
+      " ",
+      null,
+      72,
+      ""
+     ],
+     [
+      " ",
+      null,
+      73,
+      "    protected static ProviderConfigProperty claimProperty() {"
+     ],
+     [
+      " ",
+      null,
+      74,
+      "        ProviderConfigProperty property = new ProviderConfigProperty();"
+     ],
+     [
+      " ",
+      null,
+      75,
+      "        property.setName(CLAIM);"
+     ],
+     [
+      " ",
+      null,
+      76,
+      "        property.setLabel(\"Claim\");"
+     ],
+     [
+      " ",
       null,
       77,
-      "            if (!meta.vctValues().contains(vct)) {"
-     ],
-     [
-      "+",
-      null,
-      78,
-      "                throw new VerificationException(\"The credential '\" + id + \"' has the type '\" + vct"
-     ],
-     [
-      "+",
-      null,
-      79,
-      "                        + \"', which is not requested\");"
-     ],
-     [
-      "+",
-      null,
-      80,
-      "            }"
-     ],
-     [
-      "+",
-      null,
-      81,
-      "            // TODO once claim sets are requested, require the claims of one claim set option instead of all claims."
-     ],
-     [
-      "+",
-      null,
-      82,
-      "            for (ClaimsQuery claim : claims) {"
+      "        property.setHelpText(\"Path of the claim in the presented credential. Use dot notation for nested claims, \""
      ]
     ]
    },
@@ -4208,10 +4208,10 @@
     "severity": "nit",
     "file": "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java",
     "line": 77,
-    "title": "A credential without a textual `vct` throws a `NullPointerException` instead of the type error.",
-    "impact": "If a trusted issuer issues a non-conformant SD-JWT VC without a plain `vct`, the wallet gets a 400 without the intended message.",
-    "detail": "`Meta.vctValues()` is built with `List.copyOf`, and `contains(null)` on that immutable list throws `NullPointerException`. The code sets `vct` to null on purpose so it can report the type 'null', but that path never reaches the message. `directPost` catches the exception, so the login is still rejected. The old check used the configured list from Jackson, which accepts `contains(null)`.",
-    "fix": "Check `vct == null || !meta.vctValues().contains(vct)` before throwing the `VerificationException`.",
+    "title": "A credential without a string `vct` now fails with a `NullPointerException` and no message.",
+    "impact": "When a trusted pilot issuer omits `vct`, the login is still rejected, but the wallet gets no `error_description` and the log reads `OID4VP presentation rejected: null`.",
+    "detail": "`fromMappers` builds `meta.vctValues()` with `List.copyOf`, and `contains(null)` on such a list throws a `NullPointerException`. So the message on the next line, which already expects a null `vct`, is never reached. The catch in `directPost` still answers 400 `access_denied`, so this only costs the diagnosis. Before this PR the check ran on the type list parsed from the configuration, which accepts null and gave the clear message.",
+    "fix": "Test `vct == null ||` before `meta.vctValues().contains(vct)`.",
     "context": [
      [
       "+",
@@ -4252,33 +4252,47 @@
     ]
    }
   ],
-  "discussion": [],
+  "discussion": [
+   {
+    "ref": "t4770558146",
+    "status": "open",
+    "point": "Every mapped claim is now mandatory, and neither the mapper help text nor the release notes say so.",
+    "answer": "This still holds at this commit, because the `claim` help text in `AbstractOID4VPClaimMapper` is unchanged. Fixing it in the other PR is fine, so I keep it as a follow-up and not a blocker. The practical change is small, since OID4VP 1.0 \u00a76.4.1 already makes a conforming wallet withhold a credential that lacks a requested claim.",
+    "kind": "thread",
+    "where": "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java:82",
+    "authors": [
+     "dominikschlosser"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55621#discussion_r4770567496",
+    "date": "2026-12-02",
+    "last": 4770567496
+   }
+  ],
   "model": "claude-opus-5-5",
   "effort": "high",
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Reworded the title, detail and fix of the followup on mandatory claims, because `directPost` does log a warning with the missing claim, and the two places that lack the statement are the claim help text in `AbstractOID4VPClaimMapper` and the OID4VP section of the 27.0.0 release notes.",
-    "Softened the impact of the `NullPointerException` nit to say the wallet gets a 400 without the intended message, because the exact content of the error description cannot be confirmed by reading the code.",
-    "Corrected the second good point, because `requirePrincipalClaim` still runs at `complete-auth` and the PR only removed the TODO comment, while the real gain is that a withheld principal claim is now rejected at `direct_post`.",
-    "Put `vct` and `NullPointerException` in backticks in the title of the nit, because code names go in backticks."
+    "I reworded the detail of the follow-up, because the help text and the 27.0.0 release notes say nothing about a missing claim and do not claim that it leaves the attribute unset.",
+    "I corrected the summary on the principal claim, because `requirePrincipalClaim` already refused a withheld principal claim at `complete-auth` before this PR and only the mapped claim rejection is new.",
+    "I added a nit at `DcqlQuery.java` line 77, because `contains(null)` on the `List.copyOf` list throws for a credential without a string `vct` and the PR thereby loses the clear error message."
    ]
   },
   "sha": "754309700a987adeb58af937233239ddce245873",
   "notes": [],
-  "discussed": "",
-  "date": "2026-11-28"
+  "discussed": "2026-12-02T13:50:52Z",
+  "date": "2026-12-04"
  },
  "55358": {
   "verdict": "approve",
-  "headline": "Token endpoint now enforces the client PKCE setting against the stored code challenge.",
-  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again at the token endpoint against the challenge and method stored in the `OAuth2Code`. This closes the gap where a PKCE-enforced client could redeem a code issued by a flow that skipped the authorization endpoint, such as the direct `login-actions/reset-credentials` link. The refactor keeps the authorization endpoint behaviour and error strings unchanged, and the new tests cover the bypass, a method change and the non-PKCE client case.",
-  "eudi": "Wallets using the OID4VCI authorization code flow against a client with PKCE `S256` enforced, as HAIP requires, now get that enforcement on every code the issuer redeems. The pre-authorized code grant uses `PreAuthorizedCodeGrantType` and is not affected.",
+  "headline": "Closes a PKCE bypass for codes issued outside the authorization endpoint.",
+  "summary": "The PR moves the client level PKCE parameter checks from `AuthorizationEndpointChecker` into `PkceUtils.checkPKCEParams` and runs them again in `AuthorizationCodeGrantType` against the challenge and method stored in the code. Before this change, a client with PKCE enforced could redeem a code without a `code_verifier` if the code came from the direct `login-actions/reset-credentials?client_id=...&redirect_uri=...` link, because that path never stores a challenge and the token endpoint only branched on the code's stored method. The refactor keeps the authorization endpoint behaviour unchanged, with the same error strings and the same `invalid_request` value. On the token side, a code without a stored challenge is now rejected for a PKCE enforced client, and a code whose stored method no longer matches the client setting is rejected even when the request sends a valid verifier.",
+  "eudi": "For wallet clients set to S256, as HAIP 1.0 expects for the authorization code flow, a code issued without PKCE through the reset credentials link can no longer be redeemed. The OID4VCI pre authorized code grant does not use `OAuth2Code` or `PkceUtils`, so this change does not affect it.",
   "good": [
-   "One shared `PkceUtils.checkPKCEParams` now holds the parameter rules for both endpoints, so they cannot drift apart again.",
-   "The token endpoint check runs after the code is consumed and before verifier checks, so a rejected code cannot be retried.",
-   "The integration test reproduces the real bypass through the direct reset-credentials link and checks the event details."
+   "The token endpoint now checks PKCE against the client's configuration, not only against what the code happens to carry.",
+   "The authorization endpoint and the token endpoint share one implementation of the parameter checks, so they cannot drift apart.",
+   "The new test covers the actual bypass path, the client without PKCE on the same path, and a change of method during the code lifetime."
   ],
   "findings": [],
   "discussion": [],
@@ -4287,22 +4301,25 @@
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
-   "changes": []
+   "changes": [
+    "Rewrote the last sentence of the summary, because the new token side check also rejects a request with a valid verifier when the stored method no longer matches the client setting, as the PR's own method change test shows.",
+    "Reworded the first EUDI sentence, because the reset credentials link still issues the code and the PR only stops its redemption at the token endpoint."
+   ]
   },
   "sha": "f721a1aeb9b978b5b55513f1e15c32f72e4d6b95",
   "notes": [],
-  "discussed": "2026-11-30T11:45:41Z",
-  "date": "2026-12-01"
+  "discussed": "2026-12-01T12:50:34Z",
+  "date": "2026-12-04"
  },
  "55356": {
   "verdict": "approve",
-  "headline": "Token endpoint now applies the client PKCE policy to the stored code challenge.",
-  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again in `AuthorizationCodeGrantType` against the challenge and method stored in the code. A client with PKCE enforced can no longer redeem a code that was issued without a challenge, for example after a direct reset credentials link, or after an admin changed the configured method. Logins restarted from the `KC_RESTART` cookie keep the PKCE client notes, so clients that sent a challenge are not broken by the new check. The new integration tests cover the main cases, and nothing needs to change before merge.",
-  "eudi": "Wallet clients configured with `S256` PKCE, as HAIP 1.0 expects for the OpenID4VCI authorization code flow, now get that policy enforced at the token endpoint and not only at the authorization endpoint. The pre-authorized code flow uses a separate grant and is not affected.",
+  "headline": "Correct backport that closes PKCE bypass via codes issued outside the authorization endpoint.",
+  "summary": "The PR moves the authorization endpoint PKCE parameter checks into `PkceUtils.checkPKCEParams` and runs them again at the token endpoint against the challenge and method stored in the code. Before this change a client with `pkce.code.challenge.method` set could redeem a code without any verifier when the code came from the direct reset-credentials link, because `AuthorizationCodeGrantType` picked the not-enforced branch from the stored null method. The refactor keeps the old messages, regex and length limits unchanged, and the new test covers the bypass, the method change and the non-PKCE client. I found nothing that must change.",
+  "eudi": "Wallet clients configured for S256 as HAIP 1.0 requires are now protected at the token endpoint too, so a code minted without a challenge cannot be redeemed for them. Normal OpenID4VCI authorization code flows send a challenge through the authorization endpoint or PAR and are unaffected, and the pre-authorized code grant does not use this path.",
   "good": [
-   "The check reuses one function for both endpoints, so the two sides cannot drift apart.",
-   "The tests cover the reset credentials path that skips the authorization endpoint and a method change between authorization and token request.",
-   "The authorization endpoint refactor keeps the same messages and the same `invalid_request` value, because `Errors.INVALID_REQUEST` equals the old `OAuthErrorException.INVALID_REQUEST` string."
+   "The authorization endpoint and the token endpoint now share one `PkceUtils.checkPKCEParams`, so the two cannot drift apart.",
+   "The check reads the client setting at redemption time, so tightening PKCE on a client also invalidates codes already in flight.",
+   "The test reproduces the real bypass through `/login-actions/reset-credentials` and confirms clients without PKCE keep working."
   ],
   "findings": [],
   "discussion": [],
@@ -4315,8 +4332,8 @@
   },
   "sha": "2d803b2fa535bed4d5a78a08701b343863d92743",
   "notes": [],
-  "discussed": "2026-11-30T11:45:13Z",
-  "date": "2026-12-01"
+  "discussed": "2026-12-01T12:50:40Z",
+  "date": "2026-12-04"
  },
  "55280": {
   "verdict": "approve",
@@ -5017,5 +5034,103 @@
   "notes": [],
   "discussed": "",
   "date": "2026-11-30"
+ },
+ "55739": {
+  "verdict": "approve",
+  "headline": "Correct fix for leading `?` and `#`, with other name delimiters left for a follow-up.",
+  "summary": "The PR strips leading `?` and `#` from decoded parameter names before the forbidden OIDC parameter check in `RedirectUtils`. It applies the same normalization when `KeycloakUriBuilder` and `OIDCRedirectUriBuilder` remove polluted parameters. The change is small and correct for the cases it targets, and the tests reach the new code. A forbidden name behind a delimiter that is not a leading `?` or `#`, such as `#/cb?code=EVIL` or `?%26code=EVIL`, still passes, so this closes only part of the bypass class.",
+  "eudi": "Wallet redirect URIs in OpenID4VCI authorization code flows do not carry delimiter-prefixed response parameters, so issuance flows are not affected. The pre-authorized code flow does not use this path.",
+  "good": [
+   "The forbidden parameter check and the removal code share one helper, `UriUtils.stripLeadingQueryDelimiters`.",
+   "Two test assertions were fixed during review so they now reach the forbidden parameter check instead of failing earlier in URI parsing or allowlist matching.",
+   "The empty forbidden set used for post-logout redirects keeps its old behaviour, and a test covers it."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java",
+    "line": 195,
+    "title": "A forbidden name behind a `?` or `#` that is not leading, or behind an encoded `&`, still passes the forbidden parameter check.",
+    "impact": "A single page app with hash routing and a wildcard redirect such as `https://app/*` accepts `https://app/#/cb?code=EVIL`, and its router reads the attacker's `code` from the fragment.",
+    "detail": "`stripLeadingQueryDelimiters` only removes `?` and `#` at the start of a decoded name. For `https://app/#/cb?code=EVIL` the fragment name is `/cb?code`, so nothing is stripped and nothing matches a forbidden name. `matchesRedirects` cuts the URI at the `?` and the wildcard prefix matches, so `verifyRedirectUri` returns the URI. `OIDCRedirectUriBuilder.fromUri` does not strip the name either, so the response still carries `/cb?code=EVIL` in the fragment. The same holds for `callback?x?code=EVIL`, where the name is `x?code`, and for `callback?%26code=EVIL`, where the decoded name is `&code`. The last one is a leading encoded delimiter, just like the `%3Fcode` case that the PR covers. This gap existed before the PR and the PR does not make it worse. No test covers these cases.",
+    "fix": "In a follow-up, split each decoded name in `hasForbiddenParams` on `?`, `#` and `&` and check every segment against the forbidden set. Add tests for `#/cb?code=EVIL`, `?x?code=EVIL` and `?%26code=EVIL`. Leave parameter values alone, because scanning them would reject legitimate nested return URLs such as `returnTo=%2Fpage%3Fstate%3Dabc`.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -192,8 +192,9 @@ public class RedirectUtils {"
+     ],
+     [
+      " ",
+      192,
+      192,
+      "        }"
+     ],
+     [
+      " ",
+      193,
+      193,
+      "        MultivaluedHashMap<String, String> params = UriUtils.decodeQueryString(paramString);"
+     ],
+     [
+      " ",
+      194,
+      194,
+      "        for (String paramName : params.keySet()) {"
+     ],
+     [
+      "+",
+      null,
+      195,
+      "            String normalizedName = UriUtils.stripLeadingQueryDelimiters(paramName).toLowerCase(Locale.ROOT);"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Narrowed the follow-up finding to parameter names and dropped the `x=1?code=EVIL` value case, because the draft itself says scanning values would reject legitimate nested return URLs.",
+    "Replaced the impact with the hash routing case `https://app/#/cb?code=EVIL` against `https://app/*`, which I traced through `hasForbiddenParams`, `matchesRedirects` and `OIDCRedirectUriBuilder.fromUri`, because the regex client in the draft was hypothetical.",
+    "Replaced the `x%26code` example with `?%26code=EVIL`, because a leading encoded `&` is the same case as the `%3Fcode` one the PR covers and it still passes.",
+    "Removed the claim that the proposed fix does not break existing clients, because the code cannot confirm it.",
+    "Updated the headline, the summary and the finding title to match the narrowed finding."
+   ]
+  },
+  "sha": "81f53b5c842e443093745b5ee107d1e99b3cb30b",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-04"
+ },
+ "55786": {
+  "verdict": "approve",
+  "headline": "Accurate troubleshooting note for the PKIX path building error, ready to merge.",
+  "summary": "The PR adds a Troubleshooting section to the truststore guide that explains the `PKIX path building failed` error. The section names missing intermediates, invalid chains and untrusted CAs as causes, and it sends readers to the truststore that the failing connection actually uses. The links to the database and outgoing HTTP guides resolve to existing guides, and the database advice matches the `db-tls-*` behaviour that the database guide describes. I found nothing that must change.",
+  "eudi": "No credential, token or protocol code changes. Operators whose Keycloak issuer or verifier makes outgoing TLS calls get clearer guidance on which truststore to fix.",
+  "good": [
+   "The note separates a missing intermediate from an untrusted root, so readers fix the server chain before they change truststores.",
+   "The note tells readers to update the truststore of the failing connection, including the database and client application cases, instead of always the Keycloak truststore.",
+   "The note covers TLS termination at a proxy or ingress, where the client application validates the proxy certificate chain and not the Keycloak one."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I narrowed the `eudi` sentence to outgoing TLS calls in general, because the PR and the guide do not mention trust list or metadata endpoints."
+   ]
+  },
+  "sha": "71d8a8f3da8fefa5a7b78ea893f542dffdbbf2fd",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-04"
  }
 }

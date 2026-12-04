@@ -1235,7 +1235,7 @@
   ],
   "note": "This PR backports to 26.8 the CVE fix for codes issued without PKCE through the reset credentials page. An attacker still has to intercept the code, and main already has the fix.",
   "why": "",
-  "checked": "2026-12-01T06:46:28Z",
+  "checked": "2026-12-04T10:25:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "55358": {
@@ -1246,7 +1246,7 @@
   ],
   "note": "This PR backports to 26.6 the CVE fix for codes issued without PKCE through the reset credentials page. An attacker still has to intercept the code, and main already has the fix.",
   "why": "",
-  "checked": "2026-12-01T06:46:28Z",
+  "checked": "2026-12-04T10:25:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "55395": {
@@ -1284,7 +1284,7 @@
   "specs": [],
   "note": "This issue reports a startup failure with a PEM server certificate and a JCEKS truststore. It is a server configuration regression without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-11-27T15:16:43Z",
+  "checked": "2026-12-04T10:25:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "55539": {
@@ -1338,7 +1338,7 @@
   "specs": [],
   "note": "This PR fixes the HTTPS truststore type for inbound TLS client certificates. EUDI issuer and verifier flows do not depend on it.",
   "why": "",
-  "checked": "2026-11-30T06:42:21Z",
+  "checked": "2026-12-04T10:25:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "55627": {
@@ -1366,6 +1366,69 @@
   "note": "This issue asks when a jackson-databind fix will ship. Keycloak is not vulnerable to that CVE, and the release timing affects all users alike rather than EUDI flows.",
   "why": "",
   "checked": "2026-12-01T06:44:47Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55684": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "Keycloak accepts any realm-signed JWT with a pre-authorized code context as a pre-authorized code, so a token of another purpose can redeem an offer of another user. Shaping such a token needs a protocol mapper that only an admin can configure.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55747": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue reports that the JWT Authorization Grant marks an assertion as used before it checks the audience. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55767": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR adds tests for the ID-JAG authorization grant. EUDI issuance and presentation don't use ID-JAG.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55777": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This CVE lets a redirect_uri with a leading question mark carry an injected code that browser-based clients read first. It affects OIDC clients in general and not an EUDI issuance or presentation step.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55779": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This CVE reports that the JWT Authorization Grant ignores brute force lockouts. EUDI flows don't use the JWT Authorization Grant.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55785": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue adds troubleshooting docs for PKIX path errors to the truststore guide. It is general TLS documentation without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55803": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue adds an option to reject reused SPIFFE client assertions. Wallets don't authenticate with SPIFFE.",
+  "why": "",
+  "checked": "2026-12-04T10:24:09Z",
   "rules": "7ba2d79152a94c62"
  }
 }
