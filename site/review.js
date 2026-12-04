@@ -16,8 +16,7 @@
   const login = acct.login;
   if (login) {
     $("post-preview").hidden = false;
-    // While the bot is down, people on its list still see it as their default, so they don't post in their
-    // own name without meaning to.
+    // Show the bot option or its availability message to every signed-in person.
     if (acct.bot || acct.botDown) {
       $("post-as-me").textContent = login;
       if (acct.bot) $("post-as-bot").textContent = acct.bot;
@@ -36,7 +35,7 @@
   // Each account reviews a commit once. reviewed holds the accounts ("bot", or "" for the person's own name)
   // whose review of this commit is on GitHub. For them only answers can still go out, without a review.
   const reviewed = new Set();
-  // People who may use the bot post through it unless they pick their own name.
+  // When the bot is available, posts use it unless the signed-in person picks their own name.
   const as = () => (acct.bot && !$("post-as-own").checked ? "bot" : "");
   const ids = () => (reviewed.has(as()) ? [] : picks.filter((p) => p.checked).map((p) => Number(p.dataset.id)));
   const answers = () => answerPicks.filter((p) => p.checked && !p.disabled).map((p) => p.dataset.answer);

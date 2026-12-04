@@ -244,8 +244,7 @@ func setup(t *testing.T) (*fakeGitHub, *httptest.Server, *http.Client) {
 	return setupWith(t, func(*server) {})
 }
 
-// setupWith lets a test change the server before it starts. By default the bot account is set up
-// and alice may post through it.
+// setupWith lets a test change the server before it starts. By default the bot account is set up.
 func setupWith(t *testing.T, configure func(*server)) (*fakeGitHub, *httptest.Server, *http.Client) {
 	g := newFakeGitHub(t)
 	dir := t.TempDir()
@@ -264,7 +263,7 @@ func setupWith(t *testing.T, configure func(*server)) (*fakeGitHub, *httptest.Se
 
 	s := &server{clientID: "id", clientSecret: "secret", dataDir: dir, repo: "keycloak/keycloak",
 		githubWeb: g.srv.URL, githubAPI: g.srv.URL, client: g.srv.Client(), sessions: map[string]session{},
-		bot: bot{token: "bottok", posters: map[string]bool{"alice": true}}}
+		bot: bot{token: "bottok"}}
 	configure(s)
 	if s.botLogin() == "" && s.bot.token != "" {
 		t.Fatal("the bot token didn't work")
@@ -581,7 +580,7 @@ func TestPostsInTheOwnNameByDefault(t *testing.T) {
 	}
 }
 
-func TestMeNamesTheBotOnlyForPeopleWhoMayUseIt(t *testing.T) {
+func TestEverySignedInUserCanPreviewAndPostThroughTheBot(t *testing.T) {
 	g, app, c := setup(t)
 	signIn(t, app, c)
 	if m := me(t, app, c); m["login"] != "alice" || m["bot"] != "tracker-bot" {
@@ -590,8 +589,14 @@ func TestMeNamesTheBotOnlyForPeopleWhoMayUseIt(t *testing.T) {
 	g.user = "mallory"
 	other := browser(app)
 	signIn(t, app, other)
-	if m := me(t, app, other); m["login"] != "mallory" || m["bot"] != "" {
+	if m := me(t, app, other); m["login"] != "mallory" || m["bot"] != "tracker-bot" {
 		t.Fatalf("me %v", m)
+	}
+	if res, _ := call(t, app, other, "/api/reviews/7/preview", app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 200 {
+		t.Fatalf("bot preview answered %d", res.StatusCode)
+	}
+	if res, _ := post(t, app, other, app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 200 {
+		t.Fatalf("bot post answered %d", res.StatusCode)
 	}
 }
 
@@ -630,18 +635,6 @@ func TestPreviewShowsWhoAskedTheBot(t *testing.T) {
 	}
 }
 
-func TestRefusesTheBotToPeopleOutsideTheList(t *testing.T) {
-	g, app, c := setup(t)
-	g.user = "mallory"
-	signIn(t, app, c)
-	if res, _ := post(t, app, c, app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 403 || len(g.reviews) != 0 {
-		t.Fatalf("post answered %d", res.StatusCode)
-	}
-	if res, _ := call(t, app, c, "/api/reviews/7/preview", app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 403 {
-		t.Fatalf("preview answered %d", res.StatusCode)
-	}
-}
-
 func TestTheBotPostsEachReviewedCommitOnce(t *testing.T) {
 	g, app, c := setup(t)
 	signIn(t, app, c)
@@ -657,13 +650,13 @@ func TestTheBotPostsEachReviewedCommitOnce(t *testing.T) {
 	}
 }
 
-func TestWithoutBotTokenOnlyTheOwnNameIsOffered(t *testing.T) {
+func TestWithoutBotTokenBotIsUnavailableToEverySignedInUser(t *testing.T) {
 	g, app, c := setupWith(t, func(s *server) { s.bot = bot{} })
 	signIn(t, app, c)
-	if m := me(t, app, c); m["bot"] != "" {
+	if m := me(t, app, c); m["bot"] != "" || m["botDown"] != botMissing {
 		t.Fatalf("me %v", m)
 	}
-	if res, _ := post(t, app, c, app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 403 || len(g.reviews) != 0 {
+	if res, _ := post(t, app, c, app.URL, `{"version":"v1","ids":[0],"as":"bot"}`); res.StatusCode != 503 || len(g.reviews) != 0 {
 		t.Fatalf("post answered %d", res.StatusCode)
 	}
 }
@@ -673,13 +666,6 @@ func TestRefusesAnUnknownPoster(t *testing.T) {
 	signIn(t, app, c)
 	if res, _ := post(t, app, c, app.URL, `{"version":"v1","ids":[0],"as":"someone"}`); res.StatusCode != 400 {
 		t.Fatalf("post answered %d", res.StatusCode)
-	}
-}
-
-func TestParsesThePosterList(t *testing.T) {
-	got := posters(" Alice, bob ,,")
-	if len(got) != 2 || !got["alice"] || !got["bob"] {
-		t.Fatalf("posters %v", got)
 	}
 }
 
@@ -1232,7 +1218,7 @@ func TestAQuoteOfAnAnswerDoesNotCountAsTheAnswer(t *testing.T) {
 	}
 }
 
-func TestSaysWhenTheBotIsDownForPeopleOnTheList(t *testing.T) {
+func TestSaysWhenTheBotIsDownForEverySignedInUser(t *testing.T) {
 	var srv *server
 	g, app, c := setupWith(t, func(s *server) { srv = s })
 	srv.bot.login = ""

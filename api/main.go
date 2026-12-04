@@ -65,23 +65,10 @@ type server struct {
 	botTried time.Time
 }
 
-// bot is the tracker's own GitHub account with a classic token that has the public_repo scope. People on
-// its list may post through it, for when the repository's organization hasn't approved the OAuth App.
+// bot is the tracker's own GitHub account with a classic token that has the public_repo scope.
 type bot struct {
-	token   string
-	login   string          // the token's login, or empty while the bot is off. botLogin looks it up, and a 401 clears it.
-	posters map[string]bool // lowercase GitHub logins
-}
-
-// posters reads a comma-separated list of GitHub logins.
-func posters(list string) map[string]bool {
-	out := map[string]bool{}
-	for _, l := range strings.Split(list, ",") {
-		if l = strings.ToLower(strings.TrimSpace(l)); l != "" {
-			out[l] = true
-		}
-	}
-	return out
+	token string
+	login string // the token's login, or empty while the bot is off. botLogin looks it up, and a 401 clears it.
 }
 
 // lookup asks GitHub for the login of the bot token.
@@ -121,11 +108,6 @@ func (s *server) botLogin() string {
 	s.bot.login = found
 	s.botInit.Unlock()
 	return found
-}
-
-// onBotList says whether login is on BOT_POSTERS. Whether the bot works right now is up to botLogin.
-func (s *server) onBotList(login string) bool {
-	return s.bot.posters[strings.ToLower(login)]
 }
 
 const botDown = "The tracker's bot account isn't available right now. Reload the page in a minute to try again."
@@ -196,18 +178,16 @@ func main() {
 		client:       &http.Client{Timeout: 20 * time.Second},
 		pause:        time.Second,
 		sessions:     map[string]session{},
-		bot:          bot{token: os.Getenv("GITHUB_BOT_TOKEN"), posters: posters(os.Getenv("BOT_POSTERS"))},
+		bot:          bot{token: os.Getenv("GITHUB_BOT_TOKEN")},
 	}
 	if s.publicURL == "" {
 		log.Fatal("PUBLIC_URL is not set")
 	}
 	// Sign-in and posting in people's own name keep working when the bot token fails.
 	if s.bot.token == "" {
-		log.Printf("posting through the bot is off: GITHUB_BOT_TOKEN is not set, so %d people on BOT_POSTERS see it as down", len(s.bot.posters))
-	} else if login := s.botLogin(); login != "" && len(s.bot.posters) == 0 {
-		log.Printf("BOT_POSTERS is empty, so nobody may post through %s", login)
-	} else if login != "" {
-		log.Printf("people on the list may post through %s: %d logins", login, len(s.bot.posters))
+		log.Printf("posting through the bot is off: GITHUB_BOT_TOKEN is not set")
+	} else if login := s.botLogin(); login != "" {
+		log.Printf("signed-in users may post through %s", login)
 	}
 	srv := &http.Server{Addr: env("ADDR", ":8080"), Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
@@ -365,15 +345,11 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]string{"login": v.login}
-	// People on the list hear that the bot is down also when its token is missing, so they don't post in their
-	// own name without choosing to.
-	if s.onBotList(v.login) {
-		switch out["bot"] = s.botLogin(); {
-		case s.bot.token == "":
-			out["botDown"] = botMissing
-		case out["bot"] == "":
-			out["botDown"] = botDown
-		}
+	switch out["bot"] = s.botLogin(); {
+	case s.bot.token == "":
+		out["botDown"] = botMissing
+	case out["bot"] == "":
+		out["botDown"] = botDown
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -567,10 +543,6 @@ func (s *server) picked(w http.ResponseWriter, r *http.Request) (p pick, ok bool
 	case "":
 		p.poster, p.token = p.who.login, p.who.token
 	case "bot":
-		if !s.onBotList(p.who.login) {
-			fail(w, http.StatusForbidden, "Only people on the tracker's list may post through its bot account.")
-			return p, false
-		}
 		// Read once, because a refused bot token clears it meanwhile.
 		if p.poster = s.botLogin(); p.poster == "" && s.bot.token == "" {
 			fail(w, http.StatusServiceUnavailable, botMissing)

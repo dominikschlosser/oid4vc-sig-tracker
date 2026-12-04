@@ -2,8 +2,8 @@
 
 // Shows the GitHub account in the header and resolves to { login, bot, botDown, mine } as soon as the login is known.
 // login is null for visitors who are signed out.
-// bot is the login of the tracker's bot account when this person may post through it, else null.
-// botDown says why a person on the bot's list can't use it right now.
+// bot is the login of the tracker's bot account when it is available, else null.
+// botDown says why the bot account can't be used right now.
 // mine resolves later to the sets { involved, requested }, because it waits for GitHub search.
 // Hosts without the post service answer 404. Then the account stays hidden and this resolves to null.
 window.account = (async () => {
