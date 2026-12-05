@@ -1428,7 +1428,7 @@
   "specs": [],
   "note": "This issue adds an option to reject reused SPIFFE client assertions. Wallets don't authenticate with SPIFFE.",
   "why": "",
-  "checked": "2026-12-04T10:24:09Z",
+  "checked": "2026-12-05T07:53:25Z",
   "rules": "7ba2d79152a94c62"
  },
  "55751": {
@@ -1465,6 +1465,24 @@
   "note": "This issue proposes a faster rollout of post-quantum TLS and ML-DSA keys in Keycloak. No EUDI rule asks for post-quantum cryptography, and EUDI credentials are signed with ECDSA.",
   "why": "",
   "checked": "2026-12-04T16:42:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55821": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR adds tests for loading ML-DSA certificates into the truststore. EUDI credentials and trust chains use ECDSA and don't need ML-DSA.",
+  "why": "",
+  "checked": "2026-12-05T07:53:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55822": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR adds hybrid post-quantum key exchange to Keycloak's TLS. No EUDI rule asks for post-quantum TLS.",
+  "why": "",
+  "checked": "2026-12-05T07:53:13Z",
   "rules": "7ba2d79152a94c62"
  }
 }

@@ -5301,5 +5301,128 @@
   "notes": [],
   "discussed": "2026-12-04T00:00:24Z",
   "date": "2026-12-04"
+ },
+ "55821": {
+  "verdict": "approve",
+  "headline": "The PR adds sound regression tests for ML-DSA roots in the truststore.",
+  "summary": "The PR adds a fixture with three self-signed ML-DSA-44/65/87 roots and tests that `TruststoreBuilder` merges them from PEM and from a saved PKCS12 file. It also tests that `FileTruststoreProviderFactory` classifies them as trusted roots and that `JSSETruststoreConfigurator` builds a trust manager over them. If ML-DSA support broke, `readTruststoreEntry` would either log a warning and skip the certificate on `NoSuchAlgorithmException`, or `CertificateUtils.isSelfSigned` would return false on `InvalidKeyException` and file the root as an intermediate with no warning, and both cases fail the root count assertion. The tests restore system properties, the crypto provider and the truststore singleton, so they do not leak state into other tests.",
+  "eudi": "No OpenID4VCI or OpenID4VP flow changes. The PR only pins that ML-DSA trust anchors in the Keycloak truststore keep loading as trusted roots.",
+  "good": [
+   "The fixture lives outside `truststores/`, so the recursive directory test that counts exactly two certificates keeps passing.",
+   "Asserting `getRootCertificates().size()` equals 3 catches the real failure mode, where `NoSuchAlgorithmException` in `readTruststoreEntry` only logs a warning and skips the certificate.",
+   "The PKCS12 round trip covers a passwordless `.p12` file listed in the truststore paths, and the two factory tests cover reading back the truststore that `setSystemTruststore` generates at startup."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Reworded the third good point, because the round trip test reads a passwordless PKCS12 file through `mergeFiles` and `loadStore` with the default provider, while the startup path of `setSystemTruststore` with `DUMMY_PASSWORD` and the `BC` provider is covered by the two factory tests.",
+    "Dropped the short third summary sentence and named the root count assertion in the next one, because the draft summary had five sentences and the format allows at most four."
+   ]
+  },
+  "sha": "fc2617efeec94a1e281fb140a843fc857b272a3a",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-05"
+ },
+ "55767": {
+  "verdict": "approve",
+  "headline": "New tests pin the ID-JAG forced replay check and the shared rejection paths.",
+  "summary": "The PR adds nine integration tests to `IDJWTAuthorizationGrantTest` that sign with the ID-JAG `typ`, so they run through `IDJWTAuthorizationGrantValidator` and not the default validator. The key test checks that a second use of the same assertion is rejected even when the identity provider sets `JWT_AUTHORIZATION_GRANT_ASSERTION_REUSE_ALLOWED`, which matches `IDJWTAuthorizationGrantValidator.validateTokenActive` passing `false` to the base class. `OIDCIdentityProvider.isAssertionReuseAllowed` reads that config key, so the test really reaches the validator with `reusePermitted` set to true. No change leaks into later tests, because `ManagedRealm.updateIdentityProvider` puts the original representation back and the admin update replaces the whole config map, `ManagedUser.updateWithCleanup` resets the user, and `TimeOffsetSupplier.close` resets the time offset after each method.",
+  "eudi": "No effect on EUDI deployments. The change only touches tests for the ID-JAG token grant and no OpenID4VCI, OpenID4VP or credential code.",
+  "good": [
+   "The replay test covers the one rule that is specific to ID-JAG, and the author reports it fails when the forced `false` is removed.",
+   "The expiry and maximum lifetime tests reuse the timing margins of the existing tests in `AbstractJWTAuthorizationGrantTest`, and the future `iat` test uses 60 seconds against a default clock skew of 0.",
+   "The signature, `alg` `none` and HS256 tests send the ID-JAG `typ` header, so these rejections stay covered on the request shape ID-JAG clients use."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Reworded the last summary sentence, because the draft gave the replaced config map as the reason for all three restores, while the user is reset by `ManagedUser.updateWithCleanup` and the time offset by `TimeOffsetSupplier.close`."
+   ]
+  },
+  "sha": "30052d00ad1c5c901da5c83b75e728fd95f09b49",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-05"
+ },
+ "55822": {
+  "verdict": "approve",
+  "headline": "Clean experimental opt-in for hybrid TLS key exchange with strong end-to-end tests.",
+  "summary": "The PR adds the experimental `tls-hybrid-key-exchange` feature. When it is on, Keycloak sets `jdk.tls.namedGroups` at static init so that hybrid ML-KEM groups come first for all outgoing JSSE connections. It configures the Quarkus TLS registry buckets of the HTTPS listener and the management interface with the `client-negotiated` policy and the same effective groups, and it fails startup when no hybrid group is available. The feature is off by default, keeps classical groups for older peers and respects a user-defined `jdk.tls.namedGroups`, so I found nothing that must change.",
+  "eudi": "Issuer and verifier endpoints, and Keycloak's own outgoing calls such as status list or trust list fetches, can negotiate post-quantum hybrid TLS against harvest-now-decrypt-later attacks when the Java runtime offers hybrid groups. Nothing changes at the OpenID4VCI, OpenID4VP or HAIP protocol level, and wallets without hybrid support still connect with classical groups.",
+  "good": [
+   "Incoming and outgoing connections use one group list taken from Vert.x and filtered by what the JVM really offers, so the listener and the JSSE clients cannot drift apart.",
+   "The startup check fails fast with a clear message when the runtime lacks hybrid groups, instead of silently running without them.",
+   "The dist tests parse the real ClientHello for the HTTP client, SMTP, LDAP, JDBC, Hot Rod and syslog paths, and a feature-disabled control test shows that the assertions can fail."
+  ],
+  "findings": [
+   {
+    "severity": "nit",
+    "file": "quarkus/deployment/src/main/java/org/keycloak/quarkus/deployment/KeycloakProcessor.java",
+    "line": 1049,
+    "title": "FIPS mode is rejected only indirectly, although the guide promises a startup failure.",
+    "impact": "In a FIPS deployment whose Bouncy Castle JSSE exposes a hybrid group through `getNamedGroups()`, the server starts with a combination the guide calls unsupported.",
+    "detail": "The guide says that Keycloak fails to start when the feature and FIPS mode are both enabled. No code checks this. In FIPS mode `HybridKeyExchange.verify()` asks the BCJSSE provider for its named groups, so the outcome depends on the `bctls-fips` version that the admin puts into `providers`. The PR has no FIPS test for it. The `fipsMode` value is already computed in `initCrypto`, so the documented behaviour could be made deterministic with one condition.",
+    "fix": "In `initCrypto`, throw a clear error when `hybridKeyExchange` is true and `fipsMode.isFipsEnabled()` is true, in the same way `getFipsMode()` already rejects an invalid FIPS setup.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -1045,8 +1046,16 @@ class KeycloakProcessor {"
+     ],
+     [
+      " ",
+      1045,
+      1046,
+      "    @Record(ExecutionTime.STATIC_INIT)"
+     ],
+     [
+      " ",
+      1046,
+      1047,
+      "    void initCrypto(KeycloakRecorder recorder) {"
+     ],
+     [
+      " ",
+      1047,
+      1048,
+      "        FipsMode fipsMode = getFipsMode();"
+     ],
+     [
+      "+",
+      null,
+      1049,
+      "        boolean hybridKeyExchange = HybridKeyExchange.isEnabled();"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I merged two sentences of the summary because the draft had five sentences and the format allows at most four.",
+    "I reworded the detail of the FIPS finding because the checkout cannot confirm what BCJSSE currently returns from `getNamedGroups()`, so the detail now says that the outcome depends on the `bctls-fips` version in `providers` and that no FIPS test covers it.",
+    "I added the condition that the Java runtime must offer hybrid groups to the EUDI note because the guide requires such a runtime and startup fails without one."
+   ]
+  },
+  "sha": "4b67c355b409a8015d50002ac43c2e252acabc8d",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-05"
  }
 }
