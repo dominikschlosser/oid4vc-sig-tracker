@@ -5195,69 +5195,21 @@
  },
  "55751": {
   "verdict": "approve",
-  "headline": "Correct reorder that stops assertions with a wrong audience from consuming their jti.",
-  "summary": "The PR moves the audience check in `JWTAuthorizationGrantType` ahead of `validateTokenActive`, so an assertion rejected for its audience no longer reaches `validateTokenReuse` and is not written to the single-use cache. `validateTokenAudience` only reads the token and no client policy executor sets or reads audience state, so the move changes nothing except which error wins when an assertion has several problems. The new test covers the main behaviour on both the plain JWT grant IdP and the OIDC IdP subclass and now restores the client through `realm.updateClientWithCleanup`.",
-  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. Deployments that use the JWT Authorization Grant next to wallet issuance no longer lose a valid assertion when it is first sent to a realm or client that rejects its audience.",
+  "headline": "Correct reorder so a wrong audience no longer burns the assertion `jti`.",
+  "summary": "The PR moves the audience check in `JWTAuthorizationGrantType.process` ahead of `validateTokenActive`, so an assertion rejected for its audience or for carrying several audiences is no longer written to the replay cache. The only cache write is in `AbstractBaseJWTValidator.validateTokenReuse`, reached from line 151, and `validateTokenAudience` at line 149 only reads the token. `JWTAuthorizationGrantIdentityProvider`, `OIDCIdentityProvider` and `GoogleIdentityProvider` check only the signature and claim restrictions in `validateAuthorizationGrantAssertion`, and client policies run later at line 178, so the move only changes which error wins when an assertion has several problems. The cache key without the realm stays as it is on purpose because a new key format would open a replay window during rolling upgrades, and that reason holds.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. Deployments that use the RFC 7523 JWT authorization grant with a trusted IdP can no longer lose a valid assertion because a client sent it with the wrong audience first.",
   "good": [
-   "The fix is a minimal reorder that matches the existing order for signature checks, which already ran before the jti was stored.",
-   "The cache key format is left alone on purpose, which avoids a replay window during rolling upgrades.",
-   "`testInvalidAudienceDoesNotConsumeJti` checks rejection, later acceptance and replay detection with the same assertion."
+   "The audience check now runs before the only write to the replay cache in `AbstractBaseJWTValidator.validateTokenReuse`, which matches how the signature check was already ordered.",
+   "`testInvalidAudienceDoesNotConsumeJti` reuses the exact same assertion and then checks that replay is still detected after success.",
+   "Both audience tests in the abstract class now use `realm.updateClientWithCleanup`, which registers the client restore with the realm's cleanup."
   ],
-  "findings": [
-   {
-    "severity": "followup",
-    "file": "tests/base/src/test/java/org/keycloak/tests/oauth/AbstractJWTAuthorizationGrantTest.java",
-    "line": 390,
-    "title": "`testCustomAudiences` still restores the client through a hand built `ManagedClient`.",
-    "impact": "No test fails today, but if the realm stops being recreated before each method, the leftover `allowed-aud1` audience makes `testInvalidAudienceDoesNotConsumeJti` fail at its first assertion.",
-    "detail": "`ManagedClient.updateWithCleanup` only marks the object dirty, and the registry only cleans up instances it deployed itself. The audience attribute set in `testCustomAudiences` is therefore never restored by this code. `testCustomAudiencesWithClientId` in `OIDCIdentityProviderJWTAuthorizationGrantTest` has the same pattern at line 82. The gap is hidden today because each concrete test class declares a second `@InjectRealm` field with a different config class. `RealmSupplier.compatible` rejects that, so `Registry.destroyIncompatibleInstances` removes the realm and its clients before every method. This predates the PR and was raised by jamesconwaydev in the conversation.",
-    "fix": "Use `realm.updateClientWithCleanup(\"test-app\", ...)` in both tests and drop the now unused `ClientResource`, `ManagedClient` and `AdminApiUtil` imports.",
-    "context": [
-     [
-      " ",
-      null,
-      385,
-      ""
-     ],
-     [
-      " ",
-      null,
-      386,
-      "    @Test"
-     ],
-     [
-      " ",
-      null,
-      387,
-      "    public void testCustomAudiences() throws Exception {"
-     ],
-     [
-      " ",
-      null,
-      388,
-      "        // set attribute for custom audiences"
-     ],
-     [
-      " ",
-      null,
-      389,
-      "        ClientResource clientResource = AdminApiUtil.findClientByClientId(realm.admin(), \"test-app\");"
-     ],
-     [
-      " ",
-      null,
-      390,
-      "        ManagedClient client = new ManagedClient(clientResource.toRepresentation(), clientResource);"
-     ]
-    ]
-   }
-  ],
+  "findings": [],
   "discussion": [
    {
     "ref": "r6161310273",
     "status": "fixed",
-    "point": "The reorder looks right, only the case where the same audience is valid in two realms remains for the realm less cache key, and the test should restore the client through `realm.updateClientWithCleanup`.",
-    "answer": "The code agrees with your reading. Without a client audience map, `JWTAuthorizationGrantIdentityProvider#getAllowedAudienceForJWTGrant` returns this realm's issuer and token endpoint, so an assertion for another realm now fails at line 149 of `JWTAuthorizationGrantType.java` before the jti is stored. The test now uses `realm.updateClientWithCleanup` at line 509 of `AbstractJWTAuthorizationGrantTest.java`, and the author says the same audience case was added to #55747.",
+    "point": "The reviewer agreed with the reorder, asked to note on the issue what the cache key without the realm still leaves open, and backed the test cleanup fix.",
+    "answer": "The reorder holds. In `JWTAuthorizationGrantType.java` the read only `validateTokenAudience` call at line 149 now runs before `validateTokenActive` at line 151, and without a client audience map or the client ID option the allowed audience is this realm's issuer and token endpoint (`JWTAuthorizationGrantIdentityProvider.java` line 62 and `OIDCIdentityProvider.java` line 1184), so the cross realm repro is covered. The new test uses `realm.updateClientWithCleanup` at line 504 of `AbstractJWTAuthorizationGrantTest.java`, and the author says the case of the same audience in two realms is now noted on the issue.",
     "kind": "review",
     "where": "",
     "authors": [
@@ -5269,9 +5221,9 @@
    },
    {
     "ref": "c7396256536",
-    "status": "open",
-    "point": "`testCustomAudiences` still builds a `ManagedClient` by hand, so its audience change is never cleaned up.",
-    "answer": "This holds at line 390, and `testCustomAudiencesWithClientId` in the OIDC subclass has the same pattern at line 82. Nothing fails today because the realm is recreated before each method, and the pattern predates this PR, so a separate one line change is fine. It is listed here as a followup.",
+    "status": "fixed",
+    "point": "`testCustomAudiences` still built a `ManagedClient` by hand, so its client update had no registered cleanup.",
+    "answer": "`testCustomAudiences` now calls `realm.updateClientWithCleanup` at line 386 of `AbstractJWTAuthorizationGrantTest.java`, and the unused `ClientResource`, `ManagedClient` and `AdminApiUtil` imports are gone. The same hand built `ManagedClient` is still in `OIDCIdentityProviderJWTAuthorizationGrantTest.testCustomAudiencesWithClientId` at line 82, outside this diff. It does not disturb the new test, because both concrete classes declare a second `realm` field with another config, so `Registry.destroyIncompatibleInstances` tears the realm down before every method and it is deployed again.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -5288,19 +5240,17 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Changed `r6161310273` from `answered` to `fixed`, because the ref asks no question and its one actionable item, the test cleanup, is addressed at line 509.",
-    "Added the cleanup fix to the answer for `r6161310273` and attributed the note on #55747 to the author's reply, because the issue cannot be checked from the checkout.",
-    "Named jamesconwaydev in the followup finding, because a finding that comes from a comment must say who raised it.",
-    "Reworded the impact of the followup, because a leaked `allowed-aud1` would make `testInvalidAudienceDoesNotConsumeJti` fail at its first assertion and could not make it pass for the wrong reason.",
-    "Added to the followup and to the answer for `c7396256536` why nothing fails today, because the two `@InjectRealm` fields with different config classes make the registry recreate the realm before every method.",
-    "Added line 82 for `testCustomAudiencesWithClientId` to the followup and to the answer for `c7396256536`, so the second place is easy to find.",
-    "Tightened the `eudi` text to assertions whose audience is rejected, because an audience that is valid in two realms still shares one jti cache entry."
+    "The summary now names `GoogleIdentityProvider` as a third override of `validateAuthorizationGrantAssertion`, because the draft said there were only two providers.",
+    "The third good point now says the restore is registered with the realm's cleanup, because the realm is torn down and deployed again before every method in both concrete classes, so no custom audience actually reached later tests.",
+    "The answer to r6161310273 now limits the default audience claim to the case without a client audience map or the client ID option, and says the note on the issue is the author's statement, because the checkout cannot confirm it.",
+    "The answer to c7396256536 now names the remaining hand built `ManagedClient` in `OIDCIdentityProviderJWTAuthorizationGrantTest.testCustomAudiencesWithClientId` and why it does not break the new test, because the draft missed it and it sorts before `testInvalidAudienceDoesNotConsumeJti`.",
+    "The point of c7396256536 no longer says the custom audience leaked into later tests, because the realm is deployed again before every method, which prevented that."
    ]
   },
-  "sha": "a944469b14bab0568242bf44fc32d6ed173712da",
+  "sha": "e69d4125e025bfd5c8d8ca95276081198384e86b",
   "notes": [],
-  "discussed": "2026-12-04T00:00:24Z",
-  "date": "2026-12-04"
+  "discussed": "2026-12-05T10:50:06Z",
+  "date": "2026-12-06"
  },
  "55821": {
   "verdict": "approve",
@@ -5357,23 +5307,23 @@
  },
  "55822": {
   "verdict": "approve",
-  "headline": "Clean experimental opt-in for hybrid TLS key exchange with strong end-to-end tests.",
-  "summary": "The PR adds the experimental `tls-hybrid-key-exchange` feature. When it is on, Keycloak sets `jdk.tls.namedGroups` at static init so that hybrid ML-KEM groups come first for all outgoing JSSE connections. It configures the Quarkus TLS registry buckets of the HTTPS listener and the management interface with the `client-negotiated` policy and the same effective groups, and it fails startup when no hybrid group is available. The feature is off by default, keeps classical groups for older peers and respects a user-defined `jdk.tls.namedGroups`, so I found nothing that must change.",
-  "eudi": "Issuer and verifier endpoints, and Keycloak's own outgoing calls such as status list or trust list fetches, can negotiate post-quantum hybrid TLS against harvest-now-decrypt-later attacks when the Java runtime offers hybrid groups. Nothing changes at the OpenID4VCI, OpenID4VP or HAIP protocol level, and wallets without hybrid support still connect with classical groups.",
+  "headline": "Experimental TLS hybrid key exchange is wired cleanly and backed by real handshake tests.",
+  "summary": "The PR adds the experimental `tls-hybrid-key-exchange` feature, which sets `jdk.tls.namedGroups` early in `initCrypto` so outgoing JSSE connections prefer ML-KEM hybrid groups. It also maps the Quarkus TLS registry options `pqc-enforcement-policy` and `key-exchange-groups` for the HTTPS listener and the management interface, and startup fails when the runtime offers no hybrid group. The feature is off by default and leaves a user-set `jdk.tls.namedGroups` alone. The dist tests check the real handshakes of both listeners and of the HTTP clients, SMTP, LDAP, PostgreSQL, MariaDB, MySQL, Oracle, OTLP, Hot Rod and syslog, and I found nothing that must change.",
+  "eudi": "Wallets, issuers and verifiers that reach Keycloak over TLS can get hybrid key exchange against harvest now, decrypt later attacks. Nothing changes in OID4VCI, OID4VP or credential formats, and the feature is off by default.",
   "good": [
-   "Incoming and outgoing connections use one group list taken from Vert.x and filtered by what the JVM really offers, so the listener and the JSSE clients cannot drift apart.",
-   "The startup check fails fast with a clear message when the runtime lacks hybrid groups, instead of silently running without them.",
-   "The dist tests parse the real ClientHello for the HTTP client, SMTP, LDAP, JDBC, Hot Rod and syslog paths, and a feature-disabled control test shows that the assertions can fail."
+   "Outgoing connections are checked with a TLS proxy that records the real ClientHello and ServerHello, not just a config value.",
+   "A user-defined `jdk.tls.namedGroups` is respected, and the incoming listeners use the same effective groups as outgoing connections.",
+   "Startup fails with a clear message when the Java runtime has no hybrid group, so the feature never silently does nothing."
   ],
   "findings": [
    {
-    "severity": "nit",
+    "severity": "followup",
     "file": "quarkus/deployment/src/main/java/org/keycloak/quarkus/deployment/KeycloakProcessor.java",
     "line": 1049,
-    "title": "FIPS mode is rejected only indirectly, although the guide promises a startup failure.",
-    "impact": "In a FIPS deployment whose Bouncy Castle JSSE exposes a hybrid group through `getNamedGroups()`, the server starts with a combination the guide calls unsupported.",
-    "detail": "The guide says that Keycloak fails to start when the feature and FIPS mode are both enabled. No code checks this. In FIPS mode `HybridKeyExchange.verify()` asks the BCJSSE provider for its named groups, so the outcome depends on the `bctls-fips` version that the admin puts into `providers`. The PR has no FIPS test for it. The `fipsMode` value is already computed in `initCrypto`, so the documented behaviour could be made deterministic with one condition.",
-    "fix": "In `initCrypto`, throw a clear error when `hybridKeyExchange` is true and `fipsMode.isFipsEnabled()` is true, in the same way `getFipsMode()` already rejects an invalid FIPS setup.",
+    "title": "No code or test enforces the documented FIPS refusal.",
+    "impact": "An admin of a FIPS deployment who enables the experimental feature relies on the guides, which promise a startup failure that nothing guarantees.",
+    "detail": "The FIPS and post-quantum guides say Keycloak fails to start when FIPS mode and `tls-hybrid-key-exchange` are both enabled. `initCrypto` does not check this. In FIPS mode `FIPS1402Provider` inserts BCFIPS at position 1 and BCJSSE at position 2 when BCFIPS is not registered yet. When BCFIPS is already registered, the `java.security` file decides the TLS provider. So the only gate is `HybridKeyExchange.verify()`, and its result depends on the named groups that this TLS provider reports from `getDefaultSSLParameters()`. The PR adds no FIPS test for the combination.",
+    "fix": "In `initCrypto`, throw a clear error when `fipsMode.isFipsEnabled()` and `HybridKeyExchange.isEnabled()` are both true, before `configureTlsHybridKeyExchange()` runs. `getFipsMode` already rejects a bad FIPS setup in the same way.",
     "context": [
      [
       "@",
@@ -5415,14 +5365,84 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I merged two sentences of the summary because the draft had five sentences and the format allows at most four.",
-    "I reworded the detail of the FIPS finding because the checkout cannot confirm what BCJSSE currently returns from `getNamedGroups()`, so the detail now says that the outcome depends on the `bctls-fips` version in `providers` and that no FIPS test covers it.",
-    "I added the condition that the Java runtime must offer hybrid groups to the EUDI note because the guide requires such a runtime and startup fails without one."
+    "I reworded the detail of the FIPS finding, because `FIPS1402Provider` inserts BCJSSE only when BCFIPS is not already registered, and otherwise the `java.security` file decides the TLS provider.",
+    "I changed the test sentence of the FIPS finding to say that the PR adds no FIPS test, because the diff shows that and I could not search the whole repository.",
+    "I added a pointer to `getFipsMode` in the fix of the FIPS finding, because it shows the same build step already fails on a bad FIPS setup."
    ]
   },
-  "sha": "4b67c355b409a8015d50002ac43c2e252acabc8d",
+  "sha": "23e50f3e486ae71a38b9b5ca73831b24139d6c3c",
+  "notes": [],
+  "discussed": "2026-12-05T21:28:21Z",
+  "date": "2026-12-06"
+ },
+ "55832": {
+  "verdict": "comment",
+  "headline": "The bypass this PR claims to close does not exist, so the check protects nothing.",
+  "summary": "The PR adds `token_endpoint_auth_methods_supported` to `OIDCClientRepresentation` and rejects CIMD documents that list a shared-secret method in it. When `token_endpoint_auth_method` is missing, `AbstractClientIdMetadataDocumentExecutor.augmentClientOIDC` sets it to `none` at line 1093 before verification, and `DescriptionConverter.toInternal` at line 134 then registers a public client. Before this PR the lenient mapper in `parseClientMetadata` dropped the plural property and no code read it, so such a document already produced a public client, and the only effect of the new check is to reject documents that were accepted before. The code is correct and small, but it should not be merged as a security fix, and the new field in the shared core representation is a cost with no gain.",
+  "eudi": "The PR touches no OpenID4VCI or OpenID4VP issuance or presentation path and has no effect on EUDI deployments. It only changes CIMD client registration for OAuth clients, for example MCP clients.",
+  "good": [
+   "The new check sits next to the existing `token_endpoint_auth_method` check and reuses the same denylist and error.",
+   "The unit tests cover both the rejection and the parsing of the array through the lenient CIMD mapper."
+  ],
+  "findings": [
+   {
+    "severity": "nit",
+    "file": "core/src/main/java/org/keycloak/representations/oidc/OIDCClientRepresentation.java",
+    "line": 38,
+    "title": "An authorization server metadata name is added to the shared client registration representation.",
+    "impact": "OIDC Dynamic Client Registration now quietly accepts and drops `token_endpoint_auth_methods_supported`, which the strict server mapper treated as an unknown property before, and the getter suggests Keycloak supports a client property that it never uses.",
+    "detail": "`token_endpoint_auth_methods_supported` is authorization server metadata from RFC 8414 Section 2. RFC 7591 Section 2 defines only the singular `token_endpoint_auth_method` for clients, and the CIMD rule quoted in the executor at lines 721 to 723 names only that singular property. `OIDCClientRepresentation` is also the request body of `OIDCClientRegistrationProvider.createOIDC` and `updateOIDC`. `KeycloakObjectMapperCustomizer` enables `FAIL_ON_UNKNOWN_PROPERTIES` for the Quarkus mapper at line 44, so this property was an unknown field for those endpoints before. Now it is a known field, and `DescriptionConverter.toInternal` ignores it. RFC 7591 Section 2 requires ignoring unknown metadata, so this is not a spec break, but a CIMD check should not change the shape of a core API class used by another endpoint.",
+    "fix": "Drop the check and the field, because the plural property never affects how the client authenticates. If the maintainers want the rejection anyway, read the property from the raw JSON in `parseClientMetadata` and leave `OIDCClientRepresentation` unchanged.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -35,6 +35,8 @@ public class OIDCClientRepresentation {"
+     ],
+     [
+      " ",
+      35,
+      35,
+      ""
+     ],
+     [
+      " ",
+      36,
+      36,
+      "    private String token_endpoint_auth_method;"
+     ],
+     [
+      " ",
+      37,
+      37,
+      ""
+     ],
+     [
+      "+",
+      null,
+      38,
+      "    private List<String> token_endpoint_auth_methods_supported;"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the third summary sentence, because line 729 of the executor now reads the plural property, so the claim that nothing reads it only held before this PR.",
+    "Reworded the headline to drop the word harmless and added the one real effect to the summary, because the check does reject documents that were accepted as public clients before.",
+    "Reworded the fix of the nit to drop the check and the field first, because the draft told the author to keep a rejection that its own summary says has no gain.",
+    "Reworded the nit on Dynamic Client Registration to state what the mapper setting at line 44 shows and to cite the CIMD rule as quoted in the executor, because the old request behaviour and the text of the CIMD specification could not be checked directly here."
+   ]
+  },
+  "sha": "62a2d82bac0b1ea9900504d183abaa72113055ca",
   "notes": [],
   "discussed": "",
-  "date": "2026-12-05"
+  "date": "2026-12-06"
  }
 }

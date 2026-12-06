@@ -1437,7 +1437,7 @@
   "specs": [],
   "note": "This PR checks the audience of a JWT Authorization Grant assertion before it marks the jti as used. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
   "why": "",
-  "checked": "2026-12-04T16:42:41Z",
+  "checked": "2026-12-06T09:06:29Z",
   "rules": "7ba2d79152a94c62"
  },
  "55786": {
@@ -1482,7 +1482,34 @@
   "specs": [],
   "note": "This PR adds hybrid post-quantum key exchange to Keycloak's TLS. No EUDI rule asks for post-quantum TLS.",
   "why": "",
-  "checked": "2026-12-05T07:53:13Z",
+  "checked": "2026-12-06T09:06:29Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55828": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue adds prefix matching of SPIFFE IDs for workload client authentication. Wallets don't authenticate with SPIFFE.",
+  "why": "",
+  "checked": "2026-12-06T09:06:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55829": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "Keycloak accepts a Client ID Metadata Document whose grant types it doesn't support. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
+  "why": "",
+  "checked": "2026-12-06T09:06:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55830": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "Nightly accepts a Client ID Metadata Document that offers only shared secret methods. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
+  "why": "",
+  "checked": "2026-12-06T09:06:13Z",
   "rules": "7ba2d79152a94c62"
  }
 }
