@@ -5444,5 +5444,585 @@
   "notes": [],
   "discussed": "",
   "date": "2026-12-06"
+ },
+ "55868": {
+  "verdict": "approve",
+  "headline": "Test only bump of the conformance suite and Nginx images to 5.3.5 looks fine.",
+  "summary": "The PR moves `conformance.version` and `nginx.version` in the root `pom.xml` from `release-v5.3.0` to `release-v5.3.5` to pick up the suite fix for the HAIP failure in #55866. In the code read, both properties reach the tests through `containers.properties` and `ContainerImages` only, so no production code changes. No HAIP test in `vci/haip` is disabled or expects a non passing result because of a suite bug, so nothing needs to be turned back on with this bump. The `conformance.yml` workflow runs only on `workflow_dispatch`, so PR checks do not run the suites on 5.3.5, and the author should link a manual run of all three suites.",
+  "eudi": "Nothing changes for EUDI deployments because only the test harness image moves. A green HAIP plan on the newer suite gives better evidence of HAIP 1.0 conformance for the issuer.",
+  "good": [
+   "Both suite images are bumped together, so the Nginx front end and the suite stay on the same release.",
+   "The change is limited to two test only properties and does not touch the server code."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "tests/conformance/README.md",
+    "line": 10,
+    "title": "The README still names `release-v5.2.2` as the pinned suite version.",
+    "impact": "A developer who checks a conformance failure against the suite release notes looks at the wrong release.",
+    "detail": "The README says the suite is pinned by `conformance.version` and is currently `release-v5.2.2`. The `pom.xml` now pins `release-v5.3.5`. The text was already stale before this PR, but the PR is the natural place to fix it.",
+    "fix": "Drop the hardcoded version from the README and just point to the `conformance.version` property, so it cannot go stale again. Or update it to `release-v5.3.5`.",
+    "context": [
+     [
+      " ",
+      null,
+      5,
+      "drives a real conformance suite test module (plan creation, module execution and result assertion) against a live"
+     ],
+     [
+      " ",
+      null,
+      6,
+      "Keycloak server, so a passing run is evidence of spec conformance, not just internal correctness."
+     ],
+     [
+      " ",
+      null,
+      7,
+      ""
+     ],
+     [
+      " ",
+      null,
+      8,
+      "The conformance suite itself (its `mongodb`, `conformance` and `nginx` containers) is started automatically via"
+     ],
+     [
+      " ",
+      null,
+      9,
+      "Testcontainers; the suite version is pinned by the `conformance.version` property in the root `pom.xml`"
+     ],
+     [
+      " ",
+      null,
+      10,
+      "(currently `release-v5.2.2`). Keycloak is started by the test framework as a distribution server over HTTPS and"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": null,
+  "check_failures": 1,
+  "sha": "01b35732c119b2dce45a0e19946bcbd4e77789be",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-08"
+ },
+ "55913": {
+  "verdict": "comment",
+  "headline": "RFC 8252 loopback port fix loosens checks for all clients without an upgrade note.",
+  "summary": "The PR strips the port from registered `http` loopback redirect URIs in the fallback branch of `RedirectUtils.verifyRedirectUri`, so a registered `http://127.0.0.1:33418/` now accepts any port, as RFC 8252 section 7.3 asks. The helper is small and keeps scheme, host, userinfo and path matching intact. The unit tests and the CIMD test cover the main cases and the rejection boundaries. The change applies to every caller of the shared check, so existing clients that pinned a loopback port will accept other ports after upgrade, and that should be stated in the upgrade notes.",
+  "eudi": "Native and desktop wallets or verifier tools that register a loopback redirect URI with a fixed port can now use ephemeral ports, which matches RFC 8252. Nothing changes for `https` redirect URIs used by hosted wallets and issuers.",
+  "good": [
+   "The port is stripped only for `http` with a host in `LOOPBACK_INTERFACES`, so `https` and non-loopback registrations keep exact port matching.",
+   "The unit tests cover IPv4, IPv6, `localhost`, path wildcards, other paths, `127.0.0.2`, `https` and a userinfo trick.",
+   "The CIMD test serves a document that registers only `http://localhost:8500/` and shows that ports 8501 and 8502 are accepted while another path is rejected."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java",
+    "line": 149,
+    "title": "The wider port matching for all clients has no upgrade note.",
+    "impact": "An admin who registered `http://localhost:8080/cb` on a public client to pin a port finds after upgrade that `http://localhost:<any port>/cb` is accepted, with nothing in the release or upgrade notes.",
+    "detail": "The relaxation sits in the shared `verifyRedirectUri`, so it applies to OIDC `redirect_uri`, `post_logout_redirect_uri`, SAML ACS URLs, action token redirects and the `request.uris` check for `request_uri`, not only to CIMD clients. The PR description says so and leaves the scope to maintainers. A client with Root URL `http://localhost:8080` and a relative redirect such as `/*` is affected as well, because `resolveValidRedirects` turns it into `http://localhost:8080/*` before the port is stripped. Whatever scope is chosen, an existing check gets looser on upgrade, and Keycloak records such changes in the upgrading guide. The Copilot review asked to keep the registered port for `request_uri`. The `request_uri` point is not a separate finding, because a loopback request URI registered without a port already accepted any port on main, and a request object hosted on the loopback of the Keycloak host is not a production setup.",
+    "fix": "Add an entry to `docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc` that says registered `http` loopback redirect URIs now accept any port per RFC 8252 section 7.3. Or narrow the change to CIMD clients if maintainers prefer that.",
+    "context": [
+     [
+      " ",
+      141,
+      145,
+      "                        .scheme(originalRedirect.getScheme().toLowerCase(Locale.ROOT))"
+     ],
+     [
+      " ",
+      142,
+      146,
+      "                        .port(80)"
+     ],
+     [
+      " ",
+      143,
+      147,
+      "                        .buildAsString();"
+     ],
+     [
+      "-",
+      144,
+      null,
+      "                valid = matchesRedirects(resolveValidRedirects, redirectWithDefaultPort, allowWildcards);"
+     ],
+     [
+      "+",
+      null,
+      148,
+      "                // RFC 8252 section 7.3: any port is allowed for a loopback redirect URI, also when the registered one has a port"
+     ],
+     [
+      "+",
+      null,
+      149,
+      "                valid = matchesRedirects(withoutLoopbackPorts(resolveValidRedirects), redirectWithDefaultPort, allowWildcards);"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java",
+    "line": 184,
+    "title": "A registered `http://localhost:33418*` still rejects other ports.",
+    "impact": "An admin who registered a loopback URI with a port and a trailing wildcard without a slash still sees a native client on another port rejected, while `http://localhost:33418/*` now accepts it.",
+    "detail": "The Copilot review raised this and the code confirms it. Java parses the authority `localhost:33418*` as a registry name, so `uri.getPort()` is `-1` and `withoutLoopbackPorts` leaves the entry as it is. `checkValidRedirectWildcard` then rewrites it to `http://localhost:33418/*`, and `UriUtils.schemeHostAndPortEqual` rejects the request whose port was dropped. Main rejects this form too, so the PR does not make it worse, and the check fails closed.",
+    "fix": "Strip the port also when the authority ends with `*` after a numeric port, for example by applying the rewrite of `checkValidRedirectWildcard` before the port is removed. Add a case for `http://localhost:33418*` to `testVerifyRedirectUriNativeWithRegisteredPort`.",
+    "context": [
+     [
+      "+",
+      null,
+      179,
+      "    private static Set<String> withoutLoopbackPorts(Set<String> validRedirects) {"
+     ],
+     [
+      "+",
+      null,
+      180,
+      "        Set<String> result = new TreeSet<>(LONGEST_FIRST);"
+     ],
+     [
+      "+",
+      null,
+      181,
+      "        for (String validRedirect : validRedirects) {"
+     ],
+     [
+      "+",
+      null,
+      182,
+      "            URI uri = toUri(validRedirect);"
+     ],
+     [
+      "+",
+      null,
+      183,
+      "            String authority = uri == null ? null : uri.getRawAuthority();"
+     ],
+     [
+      "+",
+      null,
+      184,
+      "            if (uri != null && uri.getPort() != -1 && authority != null"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Added a followup finding for the registered form `http://localhost:33418*`, because the Copilot review raised it and the code at `withoutLoopbackPorts` and `checkValidRedirectWildcard` confirms that it still rejects other ports.",
+    "Extended the detail of the upgrade note finding with the Root URL case, because `resolveValidRedirects` makes a relative redirect under `http://localhost:8080` subject to the same change.",
+    "Added to the same detail why the `request_uri` point of the Copilot review is not a finding, because that thread has no ref to answer and the point fails the production value check."
+   ]
+  },
+  "sha": "86341bcece7da4045a2cf5f059c19a221fac918e",
+  "notes": [],
+  "discussed": "2026-12-08T02:51:35Z",
+  "date": "2026-12-08"
+ },
+ "55840": {
+  "verdict": "comment",
+  "headline": "Correct security fix, but the upgrade note understates the SSO impact.",
+  "summary": "The PR adds the level set by the `auth-flow-enforcer` executor to the requested level in `AcrStore.getRequestedLevelOfAuthentication`. As a result, `CookieAuthenticator` and `ConditionalLoaAuthenticator` no longer let a weaker SSO session complete the selected flow and receive its `acr`. The code change is small and reuses the existing step-up path. Before merge, the upgrade note should say how broad the SSO loss is and how admins restore SSO.",
+  "eudi": "Deployments that use the flow selector to require a higher assurance level for an issuance or wallet client no longer issue tokens with that `acr` on top of an SSO session that used only a password. Admins who want SSO to keep working must model the level with Conditional LoA and a nonzero Max Age.",
+  "good": [
+   "The fix reuses the existing step-up logic in `CookieAuthenticator` and `ConditionalLoaAuthenticator` instead of adding a parallel check.",
+   "The alias check in `getAuthFlowLevel` keeps registration and reset credentials flows from reaching or requiring the policy level.",
+   "The tests cover interactive step-up, rejection of `prompt=none`, and reuse of a sufficient session through Conditional LoA."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+    "line": 15,
+    "title": "The upgrade note understates the SSO loss and does not name the remedy.",
+    "impact": "A realm with an executor whose `Auth Flow Loa` is 1 or more and whose selected flow has no Conditional LoA loses SSO for those clients after the upgrade, and every `prompt=none` request returns `login_required`.",
+    "detail": "For a selected flow without Conditional LoA, `getHighestAuthenticatedLevelFromPreviousAuthentication` returns `NO_LOA`. It does so at `AcrStore` line 273 when the session has no level map, and at line 282 when the session carries levels from another flow. `CookieAuthenticator` line 84 then treats every SSO sign-in as step-up, because any executor level of 1 or more is above level 0. This also hits users whose session was created by the same selected flow, and silent `prompt=none` checks from SPAs fail. `AuthenticationFlowSelectorExecutorFactory` line 44 declares 1 as the default for `Auth Flow Loa`, so an executor created in the admin console with the default value is affected. The note says users \"may need to authenticate again on a later sign-in\". In fact they authenticate again on every sign-in. The note also does not say how to restore SSO. An executor level that matches no Conditional LoA level of the selected flow can also end SSO sign-in on an error page, as the followup finding describes. The request-scoped level is the author's stated design, so this finding is only about the wording of the note.",
+    "fix": "State that without Conditional LoA every SSO sign-in and every `prompt=none` request to such a client requires full authentication. Name the two remedies. One is a Conditional LoA at the executor's level with a nonzero Max Age, as the new test `policyReusesSsoWithSufficientAssurance` does. The other is to leave `Auth Flow Loa` unset when the policy should only select the flow, as `testAuthFlowWithoutLoaConfig` does. State that the executor level should equal a Conditional LoA level of the selected flow. Add the remedy to the sentence added in `flows.adoc` line 243 as well.",
+    "context": [
+     [
+      " ",
+      10,
+      10,
+      ""
+     ],
+     [
+      "+",
+      null,
+      11,
+      "=== Policy-selected authentication flows enforce assurance for SSO"
+     ],
+     [
+      "+",
+      null,
+      12,
+      ""
+     ],
+     [
+      "+",
+      null,
+      13,
+      "This change affects realms with client policies that use the `auth-flow-enforcer` executor."
+     ],
+     [
+      "+",
+      null,
+      14,
+      "Existing SSO sessions must now meet its configured authentication level, even when the client does not request an ACR."
+     ],
+     [
+      "+",
+      null,
+      15,
+      "If the selected flow does not record an authentication level that can be reused for SSO, users may need to authenticate again on a later sign-in, even if they previously completed the flow."
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/authentication/authenticators/util/AcrStore.java",
+    "line": 79,
+    "title": "An executor level that matches no Conditional LoA level can end SSO sign-in on an error page.",
+    "impact": "A selected flow with Conditional LoA 1 and 2 and an executor level of 3 shows an error page on SSO sign-in while both levels are within Max Age.",
+    "detail": "`CookieAuthenticator` returns `attempted` because 3 is greater than 2. Each `matchCondition` then returns false because its level was authenticated before. `DefaultAuthenticationFlow.processFlow` removes all conditional subflows at line 300 and returns without success, and `AuthenticationProcessor.authenticateOnly` throws at line 1134. The same happens with levels 1 and 3 and an executor level of 2, because the level 3 condition is above the requested level. The existing test `testAuthFlowWithSkippedLevelConditionEssential` uses a condition level of 2 with an executor level of 3, so mismatched levels are a setup people use. That flow has a required password form outside the conditional subflow, so it asks for the password again instead of failing. This dead end already existed when a client requested such an `acr`. The PR makes it reachable without one. The documentation part belongs in this PR and is covered by the finding on the upgrade note.",
+    "fix": "In a later PR, fall back to full authentication when no condition in the flow can reach the requested level, or warn in the admin console when the executor level matches no Conditional LoA level of the selected flow.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -75,7 +76,7 @@ public class AcrStore {"
+     ],
+     [
+      " ",
+      75,
+      76,
+      "        int requestedLoaByClient = requiredLoa == null ? getRequestedLevelOfAuthenticationByClientConfig() : Integer.parseInt(requiredLoa);"
+     ],
+     [
+      " ",
+      76,
+      77,
+      "        int requestedLoaByKcAction = getRequestedLevelOfAuthenticationByKcAction(executionModel);"
+     ],
+     [
+      " ",
+      77,
+      78,
+      "        logger.tracef(\"Level requested by client: %d, level requested by kc_action parameter: %d\", requestedLoaByClient, requestedLoaByKcAction);"
+     ],
+     [
+      "-",
+      78,
+      null,
+      "        return Math.max(requestedLoaByClient, requestedLoaByKcAction);"
+     ],
+     [
+      "+",
+      null,
+      79,
+      "        return Collections.max(List.of(requestedLoaByClient, requestedLoaByKcAction, getAuthFlowLevel(executionModel)));"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "t4824170480",
+    "status": "fixed",
+    "point": "The upgrade note should explain what users see when the selected flow records no reusable level.",
+    "answer": "Line 15 of `changes-27_0_0.adoc` now contains that sentence. It still understates the effect, because without Conditional LoA users authenticate again on every sign-in and `prompt=none` fails. It also does not name the remedy, so I left a separate finding on that line.",
+    "kind": "thread",
+    "where": "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc:16",
+    "authors": [
+     "msdaly200"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55840#discussion_r4824170480",
+    "date": "2026-12-07",
+    "last": 4831860550
+   },
+   {
+    "ref": "r6219813475",
+    "status": "fixed",
+    "point": "The review asked for a small change to the upgrade note.",
+    "answer": "The requested sentence is in `changes-27_0_0.adoc` line 15. The note should still name the remedy, which is a Conditional LoA at the executor's level with a nonzero Max Age, or an unset `Auth Flow Loa`.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "msdaly200"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55840#pullrequestreview-6219813475",
+    "date": "2026-12-07",
+    "last": 6219813475
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the `AcrStore` lines for the `NO_LOA` return in the upgrade note finding from 280 to 273 and 282, because line 280 is only the `if` and a session without a level map returns earlier.",
+    "Replaced the claim that many existing executors have a level set with what the code shows, which is that the factory declares 1 as the default for `Auth Flow Loa` and the admin console form uses it.",
+    "Added a second remedy to the upgrade note finding, leaving `Auth Flow Loa` unset, because the executor writes no level note then and `testAuthFlowWithoutLoaConfig` covers it.",
+    "Moved the dead end description out of the upgrade note finding and left one sentence that points to the followup, to avoid stating it twice.",
+    "Widened the trigger of the followup from all levels below the executor level to an executor level that matches no Conditional LoA level, because levels 1 and 3 with an executor level of 2 fail the same way.",
+    "Reworded the reference to `testAuthFlowWithSkippedLevelConditionEssential` in the followup, because its password form is required outside the conditional subflow and that flow prompts again instead of failing.",
+    "Added the code path of the dead end to the followup, `DefaultAuthenticationFlow` line 300 and `AuthenticationProcessor` line 1134, after reading both.",
+    "Added the unset `Auth Flow Loa` remedy to the answer for `r6219813475`, to match the finding.",
+    "Noted in the upgrade note finding that the request-scoped level is the author's stated design, so the finding is limited to the wording."
+   ]
+  },
+  "sha": "027c4ed9307e392627f0d42c319d61a8e9cf75e7",
+  "notes": [],
+  "discussed": "2026-12-08T06:12:38Z",
+  "date": "2026-12-08"
+ },
+ "55867": {
+  "verdict": "comment",
+  "headline": "Clean removal of `RSATokenVerifier`, but revert the 1.2.0 note edit and mention `withDefaultChecks`.",
+  "summary": "The PR deletes the deprecated `RSATokenVerifier` wrapper from `keycloak-core`, moves the test callers in `RSAVerifierTest` and `CryptoPerfTest` to `TokenVerifier`, and adds a 27.0.0 upgrade note. The test replacements chain `withDefaultChecks`, `publicKey`, `realmUrl`, `verify` and `getToken` exactly as the removed `verifyToken` did, so the verification behaviour under test is unchanged. Two documentation points remain. The rewrite of the 1.2.0 migration note in `changes.adoc` should be reverted as a maintainer asked, and the new 27.0.0 note should tell migrating users to call `withDefaultChecks`.",
+  "eudi": "This PR does not affect EUDI deployments. The removed class only wrapped access token verification in `keycloak-core`, and `TokenVerifier` itself is unchanged.",
+  "good": [
+   "The test migrations keep the same checks as the removed wrapper, including `withDefaultChecks` and the realm URL check.",
+   "The 27.0.0 upgrade note sits under End of Life features and names the removed class and its module."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes.adoc",
+    "line": 1259,
+    "title": "The historical 1.2.0 migration note was rewritten to mention `TokenVerifier`.",
+    "impact": "Readers of the 1.1.0 to 1.2.0 migration section are pointed at a class that did not exist in that release.",
+    "detail": "The paragraph under `iss` in access and id tokens belongs to the 1.1.0.Final to 1.2.0.Beta1 migration notes. At that time users verified tokens with `RSATokenVerifier`, and `TokenVerifier` came later. Replacing the name rewrites history and makes the old note wrong. stianst raised this in the review and in the thread on this line.",
+    "fix": "Revert the change to line 1259 of `changes.adoc` and keep the original text that mentions `RSATokenVerifier`.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -1256,7 +1256,7 @@ Remember to back up your database prior to upgrading."
+     ],
+     [
+      " ",
+      1256,
+      1256,
+      "The value of `iss` claim in access and id tokens have changed from `realm name` to `realm url`."
+     ],
+     [
+      " ",
+      1257,
+      1257,
+      "This is required by OpenID Connect specification."
+     ],
+     [
+      " ",
+      1258,
+      1258,
+      "If you're using our adapters no change is required, except if you've been using bearer-only without specifying the `auth-server-url`, you have to add it now."
+     ],
+     [
+      "-",
+      1259,
+      null,
+      "If you're using another library (or RSATokenVerifier) you need to make the corresponding changes when verifying `iss`."
+     ],
+     [
+      "+",
+      null,
+      1259,
+      "If you're using another library (or `TokenVerifier`) you need to make the corresponding changes when verifying `iss`."
+     ]
+    ]
+   },
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+    "line": 1182,
+    "title": "The 27.0.0 note does not say that the replacement needs `withDefaultChecks`.",
+    "impact": "An extension or resource server that swaps `RSATokenVerifier.verifyToken` for a plain `TokenVerifier.create` chain compiles fine and then accepts expired tokens.",
+    "detail": "The note calls the class a thin wrapper and says to use `TokenVerifier` directly. The wrapper did one more thing. Its constructor called `withDefaultChecks`, which adds the token type check and the `IS_ACTIVE` check for `exp` and `nbf`. `TokenVerifier.create` adds no checks, as its javadoc in `TokenVerifier.java` line 223 says, and `realmUrl` only adds the issuer check. A user who follows the note and writes `TokenVerifier.create(token, AccessToken.class).publicKey(key).realmUrl(url).verify()` silently loses the expiry and token type checks. The tests in this PR do it right, but the note does not show how.",
+    "fix": "Add the equivalent call to the note, for example `TokenVerifier.create(tokenString, AccessToken.class).withDefaultChecks().publicKey(publicKey).realmUrl(realmUrl).verify().getToken()`, and say that `withDefaultChecks` is needed to keep the same checks.",
+    "context": [
+     [
+      "+",
+      null,
+      1177,
+      "=== `RSATokenVerifier` class removed"
+     ],
+     [
+      "+",
+      null,
+      1178,
+      "// https://github.com/keycloak/keycloak/issues/52953"
+     ],
+     [
+      "+",
+      null,
+      1179,
+      ""
+     ],
+     [
+      "+",
+      null,
+      1180,
+      "The `RSATokenVerifier` class in the `keycloak-core` module has been removed."
+     ],
+     [
+      "+",
+      null,
+      1181,
+      "It was deprecated since Keycloak 4.5.0 and was a thin wrapper around `TokenVerifier`."
+     ],
+     [
+      "+",
+      null,
+      1182,
+      "Use `TokenVerifier` directly instead."
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6235761015",
+    "status": "open",
+    "point": "The reviewer asked to revert the changes to the old upgrade notes.",
+    "answer": "Agreed. Line 1259 of `changes.adoc` still says `TokenVerifier` at this commit. The new note in `changes-27_0_0.adoc` is the right place for the removal, so the historical note should go back to its original wording.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "stianst"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55867#pullrequestreview-6235761015",
+    "date": "2026-12-08",
+    "last": 6235761015
+   },
+   {
+    "ref": "t4837120401",
+    "status": "open",
+    "point": "The reviewer said the edited line is a historical upgrade note and `TokenVerifier` was not introduced until later.",
+    "answer": "This holds. The line sits in the 1.1.0.Final to 1.2.0.Beta1 section, where `RSATokenVerifier` was the class users had, and the edit is still present at this commit. Reverting that one line resolves it.",
+    "kind": "thread",
+    "where": "docs/documentation/upgrading/topics/changes/changes.adoc:1259",
+    "authors": [
+     "stianst"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55867#discussion_r4837120401",
+    "date": "2026-12-08",
+    "last": 4837120401
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Merged the headline into one sentence of at most 15 words, because the draft used two sentences.",
+    "Added a minor finding on `changes-27_0_0.adoc` line 1182, because the removed wrapper called `withDefaultChecks` and the note does not tell migrating users to do the same.",
+    "Rewrote the end of the summary and the second good point so they match the two findings instead of calling the 1.2.0 note the only problem.",
+    "Dropped the summary sentence about remaining references to keep the summary at four sentences, and because the description's claim of no production callers could not be checked without a repository search."
+   ]
+  },
+  "sha": "e8e5ff32b9156ffe01037ca85f3bb056a7dbcb3d",
+  "notes": [],
+  "discussed": "2026-12-08T07:04:04Z",
+  "date": "2026-12-08"
+ },
+ "55905": {
+  "verdict": "approve",
+  "headline": "Clean test only migration of the X.509 revocation and mapping tests.",
+  "summary": "The PR moves the remaining Arquillian X.509 tests to the new test framework. It replaces the Undertow CRL and OCSP responders with `CrlResponder` and `OcspResponder` on the JDK HTTP server, and adds the tests to the FIPS and HTTP Client V2 suites. Every old test method has a migrated counterpart, and most now also assert responder request counts or certificate serial numbers. No production code changes, and nothing here needs to change before merge.",
+  "eudi": "Nothing changes for EUDI deployments because no server code is touched. The revocation paths that X.509 client authentication relies on stay covered under FIPS and are now also covered with the Vert.x HTTP client.",
+  "good": [
+   "Request counters on the CRL and OCSP responders prove that each revocation test reached the responder, instead of failing for an unrelated reason with the same generic error.",
+   "Serial number assertions prove which client certificate the server actually saw, which the old tests could not tell apart.",
+   "`X509BrowserCRLTest` and `X509SingleCertificateBrowserCRLTest` clear the CRL cache before each test, which removes ordering dependence between test methods and classes."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "tests/base/src/test/java/org/keycloak/tests/x509/X509BrowserCRLTest.java",
+    "line": 279,
+    "title": "`loginFailedWithInvalidSignatureCRL` never reaches the CRL signature check.",
+    "impact": "CRLs are usually fetched over plain HTTP, so if a change broke the signature check, a forged CRL could hide a revoked certificate and this test would still pass.",
+    "detail": "`loginFailedWithInvalidSignatureCRL` sets `crlAbortIfNonUpdated` to true. `CRLFileLoader.getX509CRLs()` in `CertificateValidator` throws \"CRL is not refreshed\" for the stale CRL before `CRLUtils.check` verifies the signature. The new comment says this. The test therefore never reaches the signature check, and it asserts the same generic error as a revoked certificate. The fixture `intermediate-ca-invalid-signature.crl` also lists serial 0x1009, the same entry that `intermediate-ca.crl` uses to revoke the test client certificate. I found no other test with a bad CRL signature in the `x509` test package or in `CertificateValidatorTest`. The gap was there before this PR.",
+    "fix": "In a later PR, use a CRL with a bad signature that has a future `nextUpdate` and does not list the client certificate. Then assert that the login fails, so that only the signature check can cause the failure. Setting `crlAbortIfNonUpdated` to false alone is not enough, because the fixture also revokes the client certificate.",
+    "context": [
+     [
+      " ",
+      235,
+      275,
+      "        AuthenticatorConfigRepresentation cfg = newConfig(\"x509-browser-config\", config.getConfig());"
+     ],
+     [
+      " ",
+      236,
+      276,
+      "        String cfgId = createConfig(browserExecution.getId(), cfg);"
+     ],
+     [
+      " ",
+      237,
+      277,
+      "        Assertions.assertNotNull(cfgId);"
+     ],
+     [
+      " ",
+      238,
+      278,
+      ""
+     ],
+     [
+      "-",
+      239,
+      null,
+      "        // Verify there is an error message because of invalid CRL signature"
+     ],
+     [
+      "+",
+      null,
+      279,
+      "        // Verify there is an error message. The server rejects the CRL as not refreshed before it checks the invalid signature"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Narrowed the title and impact of the finding to `loginFailedWithInvalidSignatureCRL`, because I could confirm the gap only for the `x509` test package and `CertificateValidatorTest`, not for the whole repository.",
+    "Removed the fix alternative of setting `crlAbortIfNonUpdated` to false, because the fixture also lists the client certificate serial 0x1009 as revoked, so the login would still fail without the signature check.",
+    "Added to the detail that the fixture revokes the client certificate and where I looked for other bad signature tests, to back the corrected fix.",
+    "Corrected `eudi`, because the old `fips-suite` already ran `org.keycloak.testsuite.x509.**`, so FIPS coverage is carried over and only the Vert.x HTTP client coverage is new.",
+    "Merged two sentences of the summary, because the format allows at most four sentences and the draft had five.",
+    "Scoped the third `good` point to `X509BrowserCRLTest` and `X509SingleCertificateBrowserCRLTest`, because the other X.509 test classes do not clear the CRL cache."
+   ]
+  },
+  "sha": "a841c2bef47986c733c3b6cdd1785d3ac6a610fc",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-08"
  }
 }

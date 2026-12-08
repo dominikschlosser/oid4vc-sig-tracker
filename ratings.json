@@ -1356,7 +1356,7 @@
   "specs": [],
   "note": "Keycloak's JWSInput accepts several base64url encodings of the same JWS signature, so one signed token can be presented as many different strings. Forging a token still needs the signing key, so only checks keyed on the token string are affected.",
   "why": "",
-  "checked": "2026-12-01T06:46:28Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55683": {
@@ -1410,7 +1410,7 @@
   "specs": [],
   "note": "This CVE reports that the JWT Authorization Grant ignores brute force lockouts. EUDI flows don't use the JWT Authorization Grant.",
   "why": "",
-  "checked": "2026-12-04T10:24:09Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55785": {
@@ -1455,7 +1455,7 @@
   "specs": [],
   "note": "This PR backports the fix that keeps a custom HTTPS truststore type next to a PEM server certificate. It is a server startup fix without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-04T16:42:41Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55815": {
@@ -1473,7 +1473,7 @@
   "specs": [],
   "note": "This PR adds tests for loading ML-DSA certificates into the truststore. EUDI credentials and trust chains use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-05T07:53:13Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55822": {
@@ -1482,7 +1482,7 @@
   "specs": [],
   "note": "This PR adds hybrid post-quantum key exchange to Keycloak's TLS. No EUDI rule asks for post-quantum TLS.",
   "why": "",
-  "checked": "2026-12-06T09:06:29Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55828": {
@@ -1500,7 +1500,7 @@
   "specs": [],
   "note": "Keycloak accepts a Client ID Metadata Document whose grant types it doesn't support. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
   "why": "",
-  "checked": "2026-12-06T09:06:13Z",
+  "checked": "2026-12-08T07:15:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "55830": {
@@ -1509,7 +1509,97 @@
   "specs": [],
   "note": "Nightly accepts a Client ID Metadata Document that offers only shared secret methods. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
   "why": "",
-  "checked": "2026-12-06T09:06:13Z",
+  "checked": "2026-12-08T07:15:00Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55832": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR rejects Client ID Metadata Documents that list shared secret methods in token_endpoint_auth_methods_supported. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55839": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "This CVE lets a password-only SSO session skip the OTP step of a flow that a client policy selects, and the token still claims the higher assurance. An attestation provider that requires OTP before issuance could issue to someone who only knows the password.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55846": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This backport stops a consent POST without a valid session code from completing a login while other required actions are still pending. Only the user's own required actions are skipped, so wallet issuance and verifier logins are barely affected.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55847": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This second backport of the consent fix stops a consent POST without a valid session code from completing a login with pending required actions. Only the user's own required actions are skipped, so wallet issuance and verifier logins are barely affected.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55863": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR rejects a Client ID Metadata Document whose grant types Keycloak doesn't support. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55864": {
+  "rating": "low",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "Renaming or removing a client profile leaves client policies pointing at a missing profile, so their executors silently stop applying. Issuers that enforce wallet rules through client policies should check them after such admin changes.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55866": {
+  "rating": "low",
+  "basis": "profile",
+  "specs": [],
+  "note": "This task updates the OpenID conformance suite to v5.3.5 to fix the failing HAIP test run. It is test infrastructure and does not change issuance or verification.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55867": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR removes the deprecated RSATokenVerifier class, which has no production callers. It does not touch OpenID4VC issuance or presentation.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55905": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR moves the X.509 client certificate login tests to the new test framework. EUDI issuance and presentation don't use X.509 user login.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55913": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR accepts any port for loopback redirect URIs registered with a port, as RFC 8252 asks for native apps. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
+  "why": "",
+  "checked": "2026-12-08T07:14:21Z",
   "rules": "7ba2d79152a94c62"
  }
 }
