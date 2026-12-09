@@ -1482,7 +1482,7 @@
   "specs": [],
   "note": "This PR adds hybrid post-quantum key exchange to Keycloak's TLS. No EUDI rule asks for post-quantum TLS.",
   "why": "",
-  "checked": "2026-12-08T07:15:00Z",
+  "checked": "2026-12-09T06:39:54Z",
   "rules": "7ba2d79152a94c62"
  },
  "55828": {
@@ -1599,7 +1599,61 @@
   "specs": [],
   "note": "This PR accepts any port for loopback redirect URIs registered with a port, as RFC 8252 asks for native apps. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-08T07:14:21Z",
+  "checked": "2026-12-09T06:39:54Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55309": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "A dropped database connection during failover makes the token endpoint report a bad client secret instead of a server error. It is a general storage reliability bug without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55947": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR backports to 26.8 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55948": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR backports to 26.6 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55950": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "The grant type condition of client policies does not match hybrid and implicit authorization responses, so a policy keyed on it can skip such requests. Wallets and verifier clients use the authorization code flow, so only clients that also allow these response types are affected.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55954": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55968": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "A mapper that writes a claim under realm_access makes the access token contain that key twice. EUDI credentials don't carry realm_access, and wallets don't read the access token.",
+  "why": "",
+  "checked": "2026-12-09T06:39:41Z",
   "rules": "7ba2d79152a94c62"
  }
 }

@@ -6024,5 +6024,247 @@
   "notes": [],
   "discussed": "",
   "date": "2026-12-08"
+ },
+ "55950": {
+  "verdict": "approve",
+  "headline": "Correct reorder makes implicit grant policies also match hybrid response types.",
+  "summary": "The PR changes `GrantTypeCondition` so that response types with `code` plus `token` or `id_token` match both `authorization_code` and `implicit`. Before this change the `code` check ran first, so the hybrid branch could never be reached and an implicit only policy did not apply to hybrid requests. The new order follows `OIDCResponseType.isImplicitFlow` and `isImplicitOrHybridFlow` correctly, and the integration test covers `token` and all three hybrid response types. I found nothing that must change.",
+  "eudi": "This change touches OIDC client policies only and has no effect on OpenID4VCI or OpenID4VP flows. A plain `code` response type, which OpenID4VCI authorization code flows send, still matches only `authorization_code`, so nothing changes for wallets.",
+  "good": [
+   "The hybrid branch is reachable now, and plain `code` still matches only `authorization_code`.",
+   "The test checks every hybrid response type and sends a nonce, so request validation cannot reject the ID token cases before the policy runs.",
+   "The one change in the shared helper fixes the `AUTHORIZATION_REQUEST_REDIRECT_URI`, `AUTHORIZATION_REQUEST` and `IMPLICIT_HYBRID_TOKEN_RESPONSE` events."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/condition/GrantTypeCondition.java",
+    "line": 140,
+    "title": "Existing policies with an `implicit` only grant type condition behave differently for hybrid requests after the upgrade.",
+    "impact": "After the upgrade, an `implicit` only policy starts to apply to `code id_token` clients such as FAPI 1 clients, and the same policy with negative logic stops applying to them.",
+    "detail": "The new behaviour is intended and is the fix for #51159. It still changes what existing policies do on upgrade, and the PR adds no upgrading note. The change runs in two directions. A plain `implicit` only condition now votes yes for hybrid requests, so its executors start to run. With negative logic enabled, `DefaultClientPolicyManager.isSatisfied` reverses the vote, so the executors ran for hybrid requests before and silently stop now. The help text in `GrantTypeConditionFactory` and the `Grant Type` entry in `client-policies.adoc` also do not say how response types map to the `implicit` and `authorization_code` values.",
+    "fix": "Add a short upgrading note that names both directions, and extend the `grant_types` help text and the `Grant Type` entry in `client-policies.adoc` to say that hybrid response types match both `implicit` and `authorization_code`.",
+    "context": [
+     [
+      " ",
+      150,
+      135,
+      ""
+     ],
+     [
+      "+",
+      null,
+      136,
+      "    private boolean isGrantMatchingResponseType(OIDCResponseType parsedResponseType) {"
+     ],
+     [
+      "+",
+      null,
+      137,
+      "        if (parsedResponseType == null) return false;"
+     ],
+     [
+      "+",
+      null,
+      138,
+      "        if (parsedResponseType.isImplicitFlow()) {"
+     ],
+     [
+      "+",
+      null,
+      139,
+      "            return isGrantMatching(OAuth2Constants.IMPLICIT);"
+     ],
+     [
+      "+",
+      null,
+      140,
+      "        } else if (parsedResponseType.isImplicitOrHybridFlow()) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I reworded the title of the followup finding and extended its impact and detail to cover negative logic, because `DefaultClientPolicyManager.isSatisfied` reverses the vote and an `implicit` only condition with negative logic silently stops applying its executors to hybrid requests after this change.",
+    "I added the `Grant Type` entry in `client-policies.adoc` to the fix of that finding, because the admin guide describes the condition there and does not mention the mapping.",
+    "I reworded the third good point to name three events, because `AUTHORIZATION_REQUEST_REDIRECT_URI` also goes through the shared helper."
+   ]
+  },
+  "sha": "55b5f05ddde81d93cff58f3eb61f0493e72d8230",
+  "notes": [],
+  "discussed": "2026-12-08T17:01:02Z",
+  "date": "2026-12-09"
+ },
+ "55847": {
+  "verdict": "approve",
+  "headline": "Correct fix for the consent bypass of pending required actions, ready to merge.",
+  "summary": "The consent form posted the session code as `code` while `processConsent` read `session_code`. So every submission took the refresh path in `SessionCodeChecks.initialVerify`, and `verifyRequiredAction` skipped the check that `OAUTH_GRANT` is the current required action. The PR renames the template field, keeps `code` as a fallback for copied themes, and sends requests without a code to `nextActionAfterAuthentication` instead of granting consent. The new branch mirrors the existing refresh handling in `processRequireAction`, and a request without a code can now finish the login only when the normal flow would finish it anyway.",
+  "eudi": "No OpenID4VCI or OpenID4VP code is touched. Issuer deployments that require actions such as a password update before credential issuance get the same fix, because those actions can no longer be skipped with a direct POST to the consent endpoint.",
+  "good": [
+   "The fallback to the legacy `code` field keeps themes copied from the previous template working while still verifying the single use session code.",
+   "Consent is now granted only together with the session code that Keycloak rendered into the consent page.",
+   "The tests cover a missing code for clients with and without consent, plus an invalid code and the code of another required action."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Dropped the followup about themes that post neither `session_code` nor `code`, because no template in the checkout omits the hidden field, the finding itself says it hits only unusual themes, and the description states that a request without a code must not grant consent."
+   ]
+  },
+  "sha": "d7402f1fbfb1d5f22183dc9b4675bbdc56fd89c3",
+  "notes": [],
+  "discussed": "2026-12-07T13:05:39Z",
+  "date": "2026-12-09"
+ },
+ "55846": {
+  "verdict": "approve",
+  "headline": "Correct fix: consent now needs a valid session code before granting and finishing login.",
+  "summary": "The consent templates posted the session code as `code` while `processConsent` read `session_code`, so every consent POST took the refresh path in `SessionCodeChecks` and skipped the check that `OAUTH_GRANT` is the current required action. The PR renames the field in both bundled themes, keeps `code` as a fallback for custom themes, and sends requests that are not action requests to `nextActionAfterAuthentication` instead of granting consent. `nextActionAfterAuthentication` runs pending required actions before the consent screen, and a code from another required action is rejected by `verifyRequiredAction`, so the bypass is closed. The new tests cover the missing, invalid, foreign and legacy code cases.",
+  "eudi": "Wallets that use the authorization code flow against a consent required issuer client now go through all pending required actions before the user grants consent and gets a code. The pre-authorized code flow has no browser login and does not reach this endpoint.",
+  "good": [
+   "The fix reuses the existing single use session code and `verifyRequiredAction` check instead of adding new state.",
+   "The `code` fallback keeps custom and community themes based on the old template working without a theme change.",
+   "The tests cover a missing code for clients with and without consent, plus an invalid code, a code taken from the pending required action, and the legacy field."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "f5443c075e0321eaf6a93db76139832e31e492c4",
+  "notes": [],
+  "discussed": "2026-12-07T13:05:53Z",
+  "date": "2026-12-09"
+ },
+ "55944": {
+  "verdict": "approve",
+  "headline": "Database failures during client authentication now return 500 instead of a credentials error.",
+  "summary": "The PR detects a `SQLException` in the cause chain during client authentication. It then answers `500 server_error`, marks the transaction rollback-only and records a `server_error` event. To make this reachable, `EntityManagerProxy.convert` now keeps the JDBC exception as the cause, the two JWT authenticators rethrow database failures, and the PAR and CIBA endpoints no longer rewrite a 5xx to 401. The change fails closed on every path, leaves the credentials branches as they were, and needs no change before merge.",
+  "eudi": "Clients that authenticate at the token, PAR or CIBA endpoint with a client secret, `private_key_jwt`, `client_secret_jwt` or mTLS now see a retryable 500 during a database failover instead of a final 4xx. Wallets that use attestation-based client authentication are not covered yet, because `AttestationBasedClientAuthenticator` still turns the failure into `400 invalid_client_attestation`.",
+  "good": [
+   "Every path fails closed. A database failure in the `jti` replay check or the client lookup still rejects the request, now with a 500 instead of a 400.",
+   "SQLSTATE classes 22 and 23 stay client errors. On drivers that report them this way, an oversized or duplicate value does not turn a bad request into a server error.",
+   "The error event is stored in its own transaction by `EventBuilder.error`, so marking the request transaction rollback-only does not lose it, and a failure to store it cannot replace the response."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java",
+    "line": 136,
+    "title": "Attestation-based and federated JWT client authentication still report a database failure as a client error.",
+    "impact": "An EUDI issuer whose wallets use attestation-based client authentication still answers a final 4xx at the PAR and token endpoint when a client lookup hits the database during a failover.",
+    "detail": "`AttestationBasedClientAuthenticator.authenticateClient` catches every `Exception` at line 136 and turns it into a `400 invalid_client_attestation` challenge. Its client lookup at line 382 calls `getClientByClientId`, which reads the database when the client is not cached. At the PAR endpoint `AbstractParEndpoint.authorizeClient` then rewrites the 400 to `401 invalid_request`. `FederatedJWTClientAuthenticator` has the same catch-all at line 117 and fails with `INVALID_CLIENT_CREDENTIALS`. Its `strategy.lookup` call at line 101 resolves the identity provider and the client through `AlternativeLookupProvider` inside that try block. The PR adds the `ClientAuthUtil.isDatabaseFailure` rethrow only to `JWTClientAuthenticator` and `JWTClientSecretAuthenticator`. Both gaps existed before this PR and the PR does not make them worse.",
+    "fix": "In a later PR, add the same `ClientAuthUtil.isDatabaseFailure` rethrow at the start of both catch blocks.",
+    "context": [
+     [
+      " ",
+      null,
+      131,
+      "            context.success();"
+     ],
+     [
+      " ",
+      null,
+      132,
+      ""
+     ],
+     [
+      " ",
+      null,
+      133,
+      "            ClientModel clientModel = context.getClient();"
+     ],
+     [
+      " ",
+      null,
+      134,
+      "            abcaResult.setAttestedClient(clientModel);"
+     ],
+     [
+      " ",
+      null,
+      135,
+      ""
+     ],
+     [
+      " ",
+      null,
+      136,
+      "        } catch (Exception ex) {"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java",
+    "line": 93,
+    "title": "The rethrow of database failures in the JWT authenticators has no test.",
+    "impact": "A later refactoring of the catch block in `JWTClientAuthenticator` or `JWTClientSecretAuthenticator` would silently send `private_key_jwt` clients a 400 again during a failover.",
+    "detail": "`AuthenticationProcessorClientAuthFailureTest` covers `handleClientAuthException` but not the authenticators. The new branch at lines 93 to 96 is the only reason a database failure in the `jti` replay insert or in `getClientByClientId` reaches that handler for JWT client authentication. The same is true for the 5xx pass-through in `AbstractParEndpoint.authorizeClient` and `BackchannelAuthenticationEndpoint.authorizeClient`. The PR description already notes these gaps.",
+    "fix": "Add a unit test that makes the replay store or the client lookup throw a `ModelException` caused by a `SQLException` with SQLSTATE `08006`. Assert that the exception propagates and is not turned into a challenge. A similar check for the PAR and CIBA pass-through can follow.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -90,6 +90,10 @@ public class JWTClientAuthenticator extends AbstractClientAuthenticator {"
+     ],
+     [
+      " ",
+      90,
+      90,
+      ""
+     ],
+     [
+      " ",
+      91,
+      91,
+      "            context.success();"
+     ],
+     [
+      " ",
+      92,
+      92,
+      "        } catch (Exception e) {"
+     ],
+     [
+      "+",
+      null,
+      93,
+      "            if (ClientAuthUtil.isDatabaseFailure(e)) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Added a follow-up finding because `AttestationBasedClientAuthenticator` at line 136 and `FederatedJWTClientAuthenticator` at line 117 have the same catch-all that the PR fixed in the two JWT authenticators, so they still report a database failure as a client error.",
+    "Replaced the second sentence of `eudi` because attestation-based client authentication is the method HAIP wallets use and it is not covered by this PR, while the replay point it held is already in `good`."
+   ]
+  },
+  "sha": "0e504d0822461fea8afc316a695b7e5e06f1951d",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-09"
  }
 }
