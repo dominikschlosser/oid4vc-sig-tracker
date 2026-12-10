@@ -4184,23 +4184,23 @@
  },
  "55621": {
   "verdict": "approve",
-  "headline": "Each credential query now enforces its `vct` and requested claims on the presentation.",
-  "summary": "The PR makes `DcqlQuery.CredentialQuery` the `PresentationRequirements` of the SD-JWT consumer, and the existing `vct` check moves into `checkIfSatisfiedBy`. The new behaviour is that a presentation which withholds a mapped claim is rejected after the issuer signature check. A withheld principal claim was already refused at `complete-auth` by `requirePrincipalClaim`, and the wallet now gets that rejection at the direct post. The change is small and correct, integration tests cover each rejection path, and the remaining gaps are documentation and one lost error message.",
-  "eudi": "EUDI verifiers now actually receive the PID claims they request instead of signing in users whose wallet held back a mapped claim. Admins should map only PID claims that every accepted PID carries, because a mapped optional claim such as `email` now ends the login for every user whose PID lacks it.",
+  "headline": "Verifier now enforces the DCQL `vct` and requested claims on every presented credential.",
+  "summary": "The PR makes each `CredentialQuery` a `PresentationRequirements`, so `SdJwtPresentationConsumer` rejects a presentation whose `vct` is not requested or that withholds a mapped claim or the principal claim. `ClaimPath` now serializes as a claims path pointer, and `selectPresent` counts a disclosed null claim as present while the mappers keep their null filtering. The check runs on the payload after undisclosed digests are resolved, so it sees exactly what the mappers read. The change is small, matches OID4VP 1.0 \u00a76.4.1 and \u00a78.6, and has unit and integration tests for each rejection path and for a credential requested without claims.",
+  "eudi": "EUDI verifiers now get every PID claim they map, instead of logging in a user whose wallet held back a mapped claim. Admins must only map PID claims that every accepted PID carries, such as `family_name`, until claim sets allow optional claims.",
   "good": [
-   "The claim check runs inside `verifyIssuance` after the issuer signature and disclosure digests are verified, so it only ever sees authentic claims.",
-   "The principal claim is just another requested claim, which retires the TODO for issue 50657 without a special case.",
-   "The tests cover a withheld mapped claim, a withheld principal claim, an optional credential that withholds its claim, and a credential with no claims."
+   "The type check and the claim check live in one place, the credential query that the request object also carries, so the request and the verification cannot drift apart within one mapper configuration.",
+   "`selectPresent` lets the check count a disclosed null claim as disclosed, while `select` keeps the old null filtering for the mappers and the principal claim.",
+   "Integration tests cover a withheld mapped claim, a withheld principal claim, an optional credential that withholds its claim, and a selective presentation that discloses only the requested claims."
   ],
   "findings": [
    {
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/broker/oid4vp/mappers/AbstractOID4VPClaimMapper.java",
     "line": 77,
-    "title": "The claim help text does not say that a mapped claim must now be disclosed.",
-    "impact": "An admin who maps the optional PID claim `email` to the user email blocks every user whose PID has no email, and only finds the reason in the server log.",
-    "detail": "Every claim that a mapper requests is now enforced by `checkIfSatisfiedBy`. This matches OID4VP 1.0 \u00a76.4.1, where a conforming wallet already refuses to return a credential that lacks a requested claim when no `claim_sets` are given. So the PR only changes the outcome for wallets that ignored the query. The help text of the `claim` property and the OID4VP section of the 27.0.0 release notes do not say that a mapped claim must be in the presented credential. The same applies to a credential that accepts several `vct` values, because every accepted type must now carry every mapped claim. The tracker raised this, and the author points to a separate PR for the fix.",
-    "fix": "Say in the `claim` help text and in the release notes that a mapped claim must be in every presented credential, and track `claim_sets` as the way to map optional claims.",
+    "title": "The claim help text does not say that a mapped claim must be in the presented credential.",
+    "impact": "An admin who maps the optional PID claim `email` locks out every user whose PID has no email, and neither the claim help text nor the release notes say so.",
+    "detail": "The earlier AI review raised this. `CredentialQuery.checkIfSatisfiedBy` now rejects any presentation that lacks a mapped claim, and a conforming wallet already refuses such a credential under OID4VP 1.0 \u00a76.4.1. The claim help text in `AbstractOID4VPClaimMapper` describes the claim only as a path. The OID4VP section of the 27.0.0 release notes says the DCQL query is built from the claims the mappers read, but not that a presentation without one of them is rejected. The admin learns it only from the reason that `directPost` puts in the server log, the login event and the `error_description`. The author says #55578 will fix this, but the help text at this commit is unchanged. The feature is experimental, so this can wait.",
+    "fix": "Say in the claim help text and the OID4VP release note that every mapped claim must be in the presented credential, and drop that sentence once claim sets make claims optional.",
     "context": [
      [
       " ",
@@ -4239,61 +4239,14 @@
       "        property.setHelpText(\"Path of the claim in the presented credential. Use dot notation for nested claims, \""
      ]
     ]
-   },
-   {
-    "severity": "nit",
-    "file": "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java",
-    "line": 77,
-    "title": "A credential without a string `vct` now fails with a `NullPointerException` and no message.",
-    "impact": "When a trusted pilot issuer omits `vct`, the login is still rejected, but the wallet gets no `error_description` and the log reads `OID4VP presentation rejected: null`.",
-    "detail": "`fromMappers` builds `meta.vctValues()` with `List.copyOf`, and `contains(null)` on such a list throws a `NullPointerException`. So the message on the next line, which already expects a null `vct`, is never reached. The catch in `directPost` still answers 400 `access_denied`, so this only costs the diagnosis. Before this PR the check ran on the type list parsed from the configuration, which accepts null and gave the clear message.",
-    "fix": "Test `vct == null ||` before `meta.vctValues().contains(vct)`.",
-    "context": [
-     [
-      "+",
-      null,
-      72,
-      "         */"
-     ],
-     [
-      "+",
-      null,
-      73,
-      "        @Override"
-     ],
-     [
-      "+",
-      null,
-      74,
-      "        public void checkIfSatisfiedBy(JsonNode disclosedPayload) throws VerificationException {"
-     ],
-     [
-      "+",
-      null,
-      75,
-      "            JsonNode type = disclosedPayload.get(OID4VCConstants.CLAIM_NAME_VCT);"
-     ],
-     [
-      "+",
-      null,
-      76,
-      "            String vct = type != null && type.isTextual() ? type.textValue() : null;"
-     ],
-     [
-      "+",
-      null,
-      77,
-      "            if (!meta.vctValues().contains(vct)) {"
-     ]
-    ]
    }
   ],
   "discussion": [
    {
     "ref": "t4770558146",
     "status": "open",
-    "point": "Every mapped claim is now mandatory, and neither the mapper help text nor the release notes say so.",
-    "answer": "This still holds at this commit, because the `claim` help text in `AbstractOID4VPClaimMapper` is unchanged. Fixing it in the other PR is fine, so I keep it as a follow-up and not a blocker. The practical change is small, since OID4VP 1.0 \u00a76.4.1 already makes a conforming wallet withhold a credential that lacks a requested claim.",
+    "point": "The author replied that #55578 will fix the missing note that every mapped claim is mandatory.",
+    "answer": "A fix in #55578 is fine, since a conforming wallet already withheld such credentials before this PR and the feature is experimental. At this commit the help text at `AbstractOID4VPClaimMapper.java:77` and the release notes still do not say that a presentation without a mapped claim is rejected. The point therefore stays open as a follow up and does not block this PR.",
     "kind": "thread",
     "where": "services/src/main/java/org/keycloak/broker/oid4vp/DcqlQuery.java:82",
     "authors": [
@@ -4310,15 +4263,17 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I reworded the detail of the follow-up, because the help text and the 27.0.0 release notes say nothing about a missing claim and do not claim that it leaves the attribute unset.",
-    "I corrected the summary on the principal claim, because `requirePrincipalClaim` already refused a withheld principal claim at `complete-auth` before this PR and only the mapped claim rejection is new.",
-    "I added a nit at `DcqlQuery.java` line 77, because `contains(null)` on the `List.copyOf` list throws for a credential without a string `vct` and the PR thereby loses the clear error message."
+    "Corrected the impact of the finding, because `directPost` also puts the rejection reason in the login event and the `error_description`, not only in the server log.",
+    "Reworded the detail of the finding, because the release notes do not describe the claim as a path and only stay silent on the rejection.",
+    "Removed the statement that #55578 brings claim sets from the finding and the discussion, because the author only said that #55578 will fix the point and that PR is not part of this checkout.",
+    "Rewrote the answer to `t4770558146` so that it answers the reply of the author instead of restating the post of the tracker.",
+    "Reworded the second good point, because the check is deliberately more tolerant than OID4VP 1.0 \u00a77.1.1 and does not abort on a wrong container type."
    ]
   },
-  "sha": "754309700a987adeb58af937233239ddce245873",
+  "sha": "bbba8aa063bc0da5c14cf39d9a0d64fb231e1a6a",
   "notes": [],
-  "discussed": "2026-12-02T13:50:52Z",
-  "date": "2026-12-04"
+  "discussed": "2026-12-09T17:08:44Z",
+  "date": "2026-12-10"
  },
  "55358": {
   "verdict": "approve",
@@ -6266,5 +6221,280 @@
   "notes": [],
   "discussed": "",
   "date": "2026-12-09"
+ },
+ "55990": {
+  "verdict": "comment",
+  "headline": "Sound SSO assurance fix, but the upgrade note understates the default level impact.",
+  "summary": "The backport adds the level set by the `auth-flow-enforcer` executor to the requested level in `AcrStore.getRequestedLevelOfAuthentication`. An SSO cookie can then no longer skip a policy selected flow when the client sends no ACR. The code change is small and correct, and the tests cover the OTP step up, `prompt=none` and reuse at a sufficient level. The upgrade note should say plainly that the admin console default of 1 disables SSO for policies that select a flow without level conditions.",
+  "eudi": "Deployments that route wallet or issuance clients to a stronger login flow with a client policy now get that level enforced on SSO. When the policy sets `auth-flow-loa` to 1 or more and the selected flow has no level condition, those clients see a login prompt on every authorization request after the upgrade.",
+  "good": [
+   "The requested level keeps the existing flow alias check, so the policy level only applies in the policy selected flow and not in registration or reset credentials flows.",
+   "The new `getAuthFlowLevel` is shared by enforcement and by recording the level, so both use the same notes and the same flow alias check.",
+   "The tests cover the bypass, the `login_required` answer for `prompt=none` and SSO reuse when the session holds the level."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes-26_6_9.adoc",
+    "line": 11,
+    "title": "The upgrade note does not mention that the admin console default of 1 disables SSO for selected flows without a level condition.",
+    "impact": "An admin who added the executor in the admin console only to route a client to a custom flow will find that every login to that client prompts again and `keycloak-js` silent `check-sso` fails after the patch upgrade.",
+    "detail": "`AuthenticationFlowSelectorExecutorFactory` declares `auth-flow-loa` as an `Integer` property with a default of 1. The admin console renders it with `IntComponent`, whose `TextControl` puts that default into the form state, so `ExecutorForm` saves 1 when the admin adds the executor. `getRequestedLevelOfAuthentication` now returns at least 1 for that client. In `CookieAuthenticator` the session level comes from `getHighestAuthenticatedLevelFromPreviousAuthentication`, which returns `NO_LOA` when the selected flow has no level condition, and the cookie only counts as level 0. The check at line 84 therefore always fails, so the cookie never completes the login and `prompt=none` always returns `login_required`. This is the intended fail closed behaviour, but the note says users may need to authenticate again on a later login. In fact they must authenticate on every login, and the admin never chose a level. The note also speaks only of existing SSO sessions. `ConditionalLoaAuthenticator.matchCondition` reads the same requested level, so a fresh login in a selected flow with level conditions now runs the subflows up to the policy level. Before the change the flow skipped the subflows above the first level when the client sent no ACR and still recorded the policy level.",
+    "fix": "State in the upgrade note that the admin console stores `auth-flow-loa` = 1 by default. Say that such a policy disables SSO for its clients unless the selected flow has a level condition at that level with a max age, as `policyReusesSsoWithSufficientAssurance` shows. Say that removing `auth-flow-loa` from the executor configuration brings SSO back, but also lets any SSO session skip the selected flow again. Add one sentence that fresh logins without an ACR now run the level subflows up to the policy level. Add the same hint to the server admin guide next to the new sentence in `flows.adoc`.",
+    "context": [
+     [
+      " ",
+      6,
+      6,
+      ""
+     ],
+     [
+      "+",
+      null,
+      7,
+      "=== Policy-selected authentication flows enforce assurance for SSO"
+     ],
+     [
+      "+",
+      null,
+      8,
+      ""
+     ],
+     [
+      "+",
+      null,
+      9,
+      "This change affects realms with client policies that use the `auth-flow-enforcer` executor."
+     ],
+     [
+      "+",
+      null,
+      10,
+      "Existing SSO sessions must now meet its configured authentication level, even when the client does not request an ACR."
+     ],
+     [
+      "+",
+      null,
+      11,
+      "If the selected flow does not record an authentication level that can be reused for SSO, users may need to authenticate again on a later sign-in, even if they previously completed the flow."
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I reworded the title of the finding from hides to does not mention, because the note is incomplete and not misleading on purpose.",
+    "I added to the finding that `ConditionalLoaAuthenticator.matchCondition` reads the same requested level, so fresh logins without an ACR now run the level subflows up to the policy level, which the upgrade note does not cover.",
+    "I corrected the fix text, because `AuthenticationFlowSelectorExecutor` only writes the level note when `auth-flow-loa` is set, so removing it restores the SSO bypass that this PR closes, and a level condition with a max age is the remedy that keeps both.",
+    "I reworded the first good point, because the flow alias check existed before this PR and the PR only moved it into `getAuthFlowLevel` and reused it for the requested level."
+   ]
+  },
+  "sha": "e0c4522190229ed747577415fb0eee8afa321297",
+  "notes": [],
+  "discussed": "2026-12-09T10:47:25Z",
+  "date": "2026-12-10"
+ },
+ "55975": {
+  "verdict": "approve",
+  "headline": "Linear digest indexing keeps SD-JWT parsing results identical and removes the quadratic ghost scan.",
+  "summary": "The PR replaces the per disclosure tree search in `SdJwtVP.of` with two passes that index digest values found in the issuer payload and inside each disclosure. Each disclosure is then classified by set and map lookups. The classification matches the old code exactly, including the chosen parent for recursive digests, because both versions walk the same `HashMap` in the same order and keep the first match. The new `testManyGhostDisclosures` test covers the complexity fix, so nothing needs to change.",
+  "eudi": "Parsing an SD-JWT VC presentation in `SdJwtVP.of` is now linear, so a presentation with many unreferenced disclosures no longer costs quadratic work. Verification semantics do not change, because `SdJwtVerificationContext` still rejects unreferenced disclosures on its own walk.",
+  "good": [
+   "The rewrite keeps the old semantics, including the self reference skip and the first parent wins rule through `putIfAbsent`.",
+   "Parsing cost is now linear in the size of the payload and the disclosures instead of quadratic in the number of disclosures.",
+   "The new regression test parses 20000 generated ghost disclosures under a 5 second timeout, and the existing `testS7_3_*` tests still pin the recursive and ghost digest counts."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Reworded the third good point to say the `testS7_3_*` tests pin the recursive and ghost digest counts, because they assert only the sizes of the two collections and not their contents."
+   ]
+  },
+  "sha": "0af8092b8971abb7cb2b2226eff0b3cc1e6d50bb",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-10"
+ },
+ "55988": {
+  "verdict": "comment",
+  "headline": "Correct SSO assurance fix, but the upgrade note lacks the remedy for lost SSO.",
+  "summary": "This backport to 26.8 adds the level from the `auth-flow-enforcer` policy to the requested level in `AcrStore.getRequestedLevelOfAuthentication`. As a result, `CookieAuthenticator` no longer lets a weaker SSO session through only to raise it to the policy level when the flow completes. The code change is small and correct, and `getAuthFlowLevel` still checks the flow alias, so registration and reset credentials flows are not affected. The only gap is the upgrade note, which does not tell admins how to keep SSO and `prompt=none` working and does not mention that fresh logins now run more steps.",
+  "eudi": "This is core OIDC step-up behaviour and no OpenID4VCI, OpenID4VP or HAIP section is involved. Where a wallet issuance login runs under `auth-flow-enforcer` to require high assurance, for example for PID issuance, an SSO session at a lower assurance can no longer pass as the policy level.",
+  "good": [
+   "The fix goes into the single place where the requested level is computed, so `CookieAuthenticator`, `ConditionalLoaAuthenticator` and the forced level check all apply it in the same way.",
+   "The same change also stops a step-up flow selected by a policy from skipping its higher level conditions on a fresh login without an ACR request.",
+   "The new tests cover an SSO step-up, a `prompt=none` rejection and SSO reuse when the session holds enough assurance."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes-26_8_3.adoc",
+    "line": 11,
+    "title": "The upgrade note gives no remedy for lost SSO and omits the fresh login change.",
+    "impact": "When the policy sets `auth-flow-loa` and the selected flow has no reusable level condition at or above it, an admin who upgrades a patch release sees every sign-in without an ACR ask for credentials again, and `keycloak-js` `check-sso` or any other `prompt=none` call returns `login_required` each time.",
+    "detail": "`setAuthFlowLevelAuthenticatedToCurrentRequest` writes the policy level only to the current request and never to `LOA_MAP`. `getHighestAuthenticatedLevelFromPreviousAuthentication` reads `LOA_MAP` from the session and counts a level only when the selected flow has a `ConditionalLoaAuthenticator` condition for it with an unexpired max age. A level enters `LOA_MAP` only through a condition with a max age above zero. If the selected flow has no such condition at or above the policy level, `CookieAuthenticator` line 84 steps up on every request, even right after the user completed the selected flow. `AuthenticationFlowSelectorExecutorFactory` declares a default of 1 for `auth-flow-loa`, and a flow without level conditions never satisfies level 1 from the cookie. Only `policyReusesSsoWithSufficientAssurance` shows the setup that keeps SSO working, and neither the note nor the client policy section of `flows.adoc` describes it. Reading the code also shows a related case. If the forms subflow holds only conditional level subflows, and every level is below the policy level and still valid, all subflows are skipped after the cookie step-up, and the flow ends on an error page and shows no login form. The note also covers only existing SSO sessions. A fresh login without an ACR now runs every level condition up to the policy level, where before it stopped after level 1.",
+    "fix": "State that SSO and `prompt=none` work for these clients only when the selected flow has a `ConditionalLoaAuthenticator` condition at or above the policy level with a max age above zero. Name the other way out, which is to remove `auth-flow-loa` from the executor when the level is not needed. State that fresh logins now run the level conditions up to the policy level. Add the same text to the client policy section of `flows.adoc` and use the same wording on main so the branches do not diverge.",
+    "context": [
+     [
+      " ",
+      6,
+      6,
+      ""
+     ],
+     [
+      "+",
+      null,
+      7,
+      "=== Policy-selected authentication flows enforce assurance for SSO"
+     ],
+     [
+      "+",
+      null,
+      8,
+      ""
+     ],
+     [
+      "+",
+      null,
+      9,
+      "This change affects realms with client policies that use the `auth-flow-enforcer` executor."
+     ],
+     [
+      "+",
+      null,
+      10,
+      "Existing SSO sessions must now meet its configured authentication level, even when the client does not request an ACR."
+     ],
+     [
+      "+",
+      null,
+      11,
+      "If the selected flow does not record an authentication level that can be reused for SSO, users may need to authenticate again on a later sign-in, even if they previously completed the flow."
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/authentication/authenticators/util/AcrStore.java",
+    "line": 76,
+    "title": "No test covers a fresh login through several level conditions under a policy.",
+    "impact": "If the policy level were dropped from the requested level again, a flow with level 1 and level 2 conditions would skip the OTP step and still be labelled with the policy level.",
+    "detail": "Before this PR, `requestedLoa` in `ConditionalLoaAuthenticator.matchCondition` was `NO_LOA` without an ACR request. So after the level 1 subflow, the level 2 condition evaluated to false, and `setAuthFlowLevelAuthenticatedToCurrentRequest` then raised the result to the policy level. This line now closes that hole as well, but the new tests use a flow with a single level 3 condition.",
+    "fix": "Add an `AcrAuthFlowTest` case with an `AnyClient` policy at level 2 on a flow with level 1 and level 2 conditions. Assert that a fresh login asks for both password and OTP.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -72,7 +73,7 @@ public class AcrStore {"
+     ],
+     [
+      " ",
+      72,
+      73,
+      "        int requestedLoaByClient = requiredLoa == null ? NO_LOA : Integer.parseInt(requiredLoa);"
+     ],
+     [
+      " ",
+      73,
+      74,
+      "        int requestedLoaByKcAction = getRequestedLevelOfAuthenticationByKcAction(executionModel);"
+     ],
+     [
+      " ",
+      74,
+      75,
+      "        logger.tracef(\"Level requested by client: %d, level requested by kc_action parameter: %d\", requestedLoaByClient, requestedLoaByKcAction);"
+     ],
+     [
+      "-",
+      75,
+      null,
+      "        return Math.max(requestedLoaByClient, requestedLoaByKcAction);"
+     ],
+     [
+      "+",
+      null,
+      76,
+      "        return Collections.max(List.of(requestedLoaByClient, requestedLoaByKcAction, getAuthFlowLevel(executionModel)));"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "c7546552068",
+    "status": "answered",
+    "point": "The external link check fails because of issue 55801.",
+    "answer": "The doc changes in this PR add no external links, so the failing link check does not come from this diff.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "mabartos"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55988#issuecomment-7546552068",
+    "date": "2026-12-09",
+    "last": 7546552068
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The impact of the upgrade note finding now names its precondition, because SSO is lost only when `auth-flow-loa` is set and the selected flow has no reusable level condition at or above it.",
+    "The detail on `getHighestAuthenticatedLevelFromPreviousAuthentication` was corrected, because the method reads the session `LOA_MAP` and filters it by the conditions of the selected flow, and it does not check which flow recorded a level.",
+    "The detail now mentions that the executor factory declares a default of 1 for `auth-flow-loa`, because a flow without level conditions never satisfies level 1 from the cookie.",
+    "The error page case was qualified, because it only occurs when the forms subflow holds nothing but conditional level subflows.",
+    "The claim about `flows.adoc` was narrowed to its client policy section, because the step-up section does explain max age in general.",
+    "The fix now says at or above the policy level to match the detail, and it names removing `auth-flow-loa` as a second remedy, because the executor sets no level note without it.",
+    "The last two sentences of the summary were merged, because the format allows at most four sentences.",
+    "The last two sentences of the EUDI note were merged, because the format allows at most two sentences."
+   ]
+  },
+  "sha": "14f72d63ef3c52b38a8fb9f52e43a8ed39b6ab2d",
+  "notes": [],
+  "discussed": "2026-12-09T10:52:00Z",
+  "date": "2026-12-10"
+ },
+ "56029": {
+  "verdict": "approve",
+  "headline": "Small correct check that closes JWS signature segment malleability in `JWSInput`.",
+  "summary": "The PR makes `JWSInput` re-encode the decoded signature and reject the token unless the result matches the third segment exactly. This removes the lenient forms that `Base64Url.decode` accepts: padding, data after `=`, the standard alphabet and non-zero unused bits. The check applies to every inbound JWS parsed by `JWSInput`, including `TokenVerifier` and the SD-JWT, key binding, proof and attestation paths. Conformant JOSE libraries and Keycloak's own `JWSBuilder` (`JWSBuilder.java:152`) emit canonical segments, so I see no real peer that breaks, and CI must confirm the tests that I did not read.",
+  "eudi": "Issuer-signed SD-JWTs, key binding JWTs, OpenID4VCI proofs and key attestations now have one accepted encoding of the signature segment, as RFC 7515 section 2 requires. Conformant wallets and issuers are unaffected because standard JOSE libraries already produce unpadded base64url with zero unused bits.",
+  "good": [
+   "The check is placed in `JWSInput`, so `JwsToken`, `JwtProofValidator` and `AttestationValidatorUtil` get it without further changes.",
+   "The tests cover each lenient form, and the test signature bytes are chosen so that the encoding really contains `-` and `_` and the last character has unused bits.",
+   "The changed fixture keeps the same decoded bytes, so the wrong key binding signature test still reaches signature verification."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I removed \"brokered tokens and client assertions\" from the summary and named `TokenVerifier` instead, because I confirmed the `JWSInput` call only in `TokenVerifier.java:406`, `JwsToken.java:156`, `JwtProofValidator.java:280` and `AttestationValidatorUtil.java:78`.",
+    "I replaced the fixture sentence in the summary with a short CI clause, because I read every SD-JWT token fixture under `core/src/test/resources/sdjwt` and eleven core test classes that parse or swap signatures and found nothing that fails at parse time, so the open risk is only in tests that I did not read, for example in `services` and `testsuite`.",
+    "I folded that CI clause into the sentence before it, because the draft summary had five sentences and the format allows four.",
+    "I changed \"one accepted wire form per signature\" in the EUDI note to \"one accepted encoding of the signature segment\", because `wire.split` at `JWSInput.java:45` drops trailing empty strings and a token with a trailing dot still parses as before the PR."
+   ]
+  },
+  "sha": "aa938c74a27d182b6fca05c97a9bbf03a988db8b",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-10"
  }
 }

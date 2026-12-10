@@ -1392,7 +1392,7 @@
   "specs": [],
   "note": "This PR adds tests for the ID-JAG authorization grant. EUDI issuance and presentation don't use ID-JAG.",
   "why": "",
-  "checked": "2026-12-04T10:24:09Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55777": {
@@ -1419,7 +1419,7 @@
   "specs": [],
   "note": "This issue adds troubleshooting docs for PKIX path errors to the truststore guide. It is general TLS documentation without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-04T10:24:09Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55803": {
@@ -1464,7 +1464,7 @@
   "specs": [],
   "note": "This issue proposes a faster rollout of post-quantum TLS and ML-DSA keys in Keycloak. No EUDI rule asks for post-quantum cryptography, and EUDI credentials are signed with ECDSA.",
   "why": "",
-  "checked": "2026-12-04T16:42:41Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55821": {
@@ -1473,7 +1473,7 @@
   "specs": [],
   "note": "This PR adds tests for loading ML-DSA certificates into the truststore. EUDI credentials and trust chains use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-08T07:15:00Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55822": {
@@ -1482,7 +1482,7 @@
   "specs": [],
   "note": "This PR adds hybrid post-quantum key exchange to Keycloak's TLS. No EUDI rule asks for post-quantum TLS.",
   "why": "",
-  "checked": "2026-12-09T06:39:54Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55828": {
@@ -1559,11 +1559,11 @@
  },
  "55864": {
   "rating": "low",
-  "basis": "hygiene",
+  "basis": "security",
   "specs": [],
   "note": "Renaming or removing a client profile leaves client policies pointing at a missing profile, so their executors silently stop applying. Issuers that enforce wallet rules through client policies should check them after such admin changes.",
   "why": "",
-  "checked": "2026-12-08T07:14:21Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55866": {
@@ -1608,7 +1608,7 @@
   "specs": [],
   "note": "A dropped database connection during failover makes the token endpoint report a bad client secret instead of a server error. It is a general storage reliability bug without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-09T06:39:41Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55947": {
@@ -1617,7 +1617,7 @@
   "specs": [],
   "note": "This PR backports to 26.8 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-09T06:39:41Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55948": {
@@ -1626,7 +1626,7 @@
   "specs": [],
   "note": "This PR backports to 26.6 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-09T06:39:41Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55950": {
@@ -1644,7 +1644,7 @@
   "specs": [],
   "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
   "why": "",
-  "checked": "2026-12-09T06:39:41Z",
+  "checked": "2026-12-10T06:42:04Z",
   "rules": "7ba2d79152a94c62"
  },
  "55968": {
@@ -1653,7 +1653,88 @@
   "specs": [],
   "note": "A mapper that writes a claim under realm_access makes the access token contain that key twice. EUDI credentials don't carry realm_access, and wallets don't read the access token.",
   "why": "",
-  "checked": "2026-12-09T06:39:41Z",
+  "checked": "2026-12-10T06:42:04Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55944": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR reports a dropped database connection during client authentication as a server error instead of bad client credentials. It is a general storage reliability fix without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55974": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "Keycloak parses SD-JWT presentations in quadratic time, so a crafted presentation of 128 KB keeps a worker thread busy for about eight seconds. Only the experimental OID4VP identity provider is exposed, and the attack slows the verifier without granting access.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55980": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue lets a JWT Authorization Grant identity provider also validate client assertions. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55988": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR backports to 26.8 the CVE fix that stops a password only SSO session from skipping the OTP step a client policy selects. An attestation provider that requires OTP before issuance is otherwise exposed to someone who only knows the password.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55990": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR backports to 26.6 the CVE fix that stops a password only SSO session from skipping the OTP step a client policy selects. An attestation provider that requires OTP before issuance is otherwise exposed to someone who only knows the password.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56008": {
+  "rating": "medium",
+  "basis": "usable",
+  "specs": [],
+  "note": "Qualified attestations must carry the seal of the issuing QTSP, whose key often sits in a remote QSCD. This issue adds a realm key provider that signs through the CSC API, so such providers can issue with Keycloak.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56009": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "Bearer tokens from the client credentials grant no longer authenticate at a custom realm endpoint in 26.8.2. It is a general OIDC regression without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56013": {
+  "rating": "low",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This task tracks failing conformance runs in CI. It is test infrastructure and does not change issuance or verification.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56028": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR stops two requests from both winning the same single use claim while an Infinispan cluster rebalances. A replay would have to land in that short window of a clustered deployment.",
+  "why": "",
+  "checked": "2026-12-10T06:40:45Z",
   "rules": "7ba2d79152a94c62"
  }
 }
