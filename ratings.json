@@ -909,7 +909,7 @@
   ],
   "note": "Wrong CBOR types make mdoc credentials invalid.",
   "why": "An mDL issuer writes the portrait as text, driving_privileges as a string and dates without the ISO date tags, so the mandatory elements don't match the mdoc data model. It is High and not Blocker because SD-JWT VC credentials are unaffected and mdoc issuance is still experimental.",
-  "checked": "2026-11-29T06:44:45Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "52380": {
@@ -1473,7 +1473,7 @@
   "specs": [],
   "note": "This PR adds tests for loading ML-DSA certificates into the truststore. EUDI credentials and trust chains use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55822": {
@@ -1608,7 +1608,7 @@
   "specs": [],
   "note": "A dropped database connection during failover makes the token endpoint report a bad client secret instead of a server error. It is a general storage reliability bug without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55947": {
@@ -1617,7 +1617,7 @@
   "specs": [],
   "note": "This PR backports to 26.8 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55948": {
@@ -1626,7 +1626,7 @@
   "specs": [],
   "note": "This PR backports to 26.6 the rule that the loopback redirect exceptions apply only to IP literals. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55950": {
@@ -1644,7 +1644,7 @@
   "specs": [],
   "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55968": {
@@ -1662,7 +1662,7 @@
   "specs": [],
   "note": "This PR reports a dropped database connection during client authentication as a server error instead of bad client credentials. It is a general storage reliability fix without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-10T06:40:45Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55974": {
@@ -1680,7 +1680,7 @@
   "specs": [],
   "note": "This issue lets a JWT Authorization Grant identity provider also validate client assertions. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
   "why": "",
-  "checked": "2026-12-10T06:40:45Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "55988": {
@@ -1707,7 +1707,7 @@
   "specs": [],
   "note": "Qualified attestations must carry the seal of the issuing QTSP, whose key often sits in a remote QSCD. This issue adds a realm key provider that signs through the CSC API, so such providers can issue with Keycloak.",
   "why": "",
-  "checked": "2026-12-10T06:40:45Z",
+  "checked": "2026-12-11T14:49:11Z",
   "rules": "7ba2d79152a94c62"
  },
  "56009": {
@@ -1734,7 +1734,74 @@
   "specs": [],
   "note": "This PR stops two requests from both winning the same single use claim while an Infinispan cluster rebalances. A replay would have to land in that short window of a clustered deployment.",
   "why": "",
-  "checked": "2026-12-10T06:40:45Z",
+  "checked": "2026-12-11T14:49:11Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "55981": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR lets a JWT Authorization Grant identity provider also validate client assertions. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56043": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This CVE lets a stolen refresh token work again after the victim silently signs in to the same client. It needs the optional reuse detection and a browser front end that signs in again through the SSO cookie, which wallets don't do.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56044": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "The token that Keycloak sends to an external CIBA authentication channel also works at other realm interfaces. EUDI issuance and presentation don't use CIBA.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56056": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue removes the deprecated JWS Algorithm enum to make room for ML-DSA. EUDI credentials are signed with ECDSA and don't need ML-DSA.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56061": {
+  "rating": "high",
+  "basis": "legal",
+  "specs": [
+   "arf-pid-02"
+  ],
+  "note": "The OID4VC mappers write every claim as a string, so an SD-JWT VC PID carries nationalities as text instead of an array and age_equal_or_over values as text instead of booleans. The mdoc type gaps are also tracked in #52269.",
+  "why": "A PID provider using the built-in mappers issues SD-JWT VC PIDs whose nationalities and age claims don't match the PID data model, so wallets and relying parties that expect the rulebook types reject or misread them. It is High and not Blocker because a custom protocol mapper can write typed values.",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56106": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [
+   "haip-4-4-1-client-auth-required"
+  ],
+  "note": "Client policies whose only condition is the authorization_code grant type don't run at the code exchange. An issuer that enforces a client authentication method with such a policy silently issues tokens to clients that skip it.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56113": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "Any client can get a realm-signed JARM error response without login, and generic resource servers may accept it as a bearer token. It is a general OIDC weakness, and the JWT carries only an error and no user.",
+  "why": "",
+  "checked": "2026-12-11T14:46:52Z",
   "rules": "7ba2d79152a94c62"
  }
 }

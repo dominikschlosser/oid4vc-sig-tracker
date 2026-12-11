@@ -1650,23 +1650,23 @@
  },
  "53588": {
   "verdict": "comment",
-  "headline": "The backend is sound, but the Admin Console pins a 30 day idle timeout.",
-  "summary": "The PR caps every OID4VCI refresh token at the earlier of the credential record expiry and now plus a configurable idle timeout, so each refresh restarts the window. It validates the chain interval <= idle timeout <= lifetime on the merged state that an update persists, applies the protocol defaults to that merged state, and keeps the rotation record until the latest expiry in the token family. The backend default now leaves slack above the refresh interval. The Admin Console bypasses it: it fixes the idle field at its value on mount and submits it, so an admin who sets the refresh interval to 30 days there stores an idle timeout equal to the interval.",
-  "eudi": "EUDI issuers get bounded refresh tokens by default, so a lost or idle wallet loses refresh rights after 30 days instead of after the full credential lifetime. Issuers who set a monthly refresh interval in the Admin Console should check the stored idle timeout until the form stops pinning it.",
+  "headline": "Solid idle timeout, but the Admin Console default ignores a later refresh interval change.",
+  "summary": "The PR caps each OID4VCI refresh token at the smaller of the credential expiry and a configurable idle timeout that restarts on every refresh. It validates the chain of interval, idle timeout and lifetime against the merged stored state, keeps the rotation record until the latest expiry in the token family, and makes partial client scope updates keep stored attributes. The backend is correct and well tested. The Admin Console computes the idle timeout default once when the field mounts and stores it, so a later interval change in the same form gets no slack.",
+  "eudi": "EUDI issuers get refresh tokens that lapse after 30 days without use by default, so a lost or abandoned wallet loses refresh rights long before the credential lifetime ends. Issuers that set a long refresh interval in the Admin Console should check that the stored idle timeout stays clearly above it.",
   "good": [
-   "`flushRotationRecord` carries `maxFamilyExpiration` forward, and `testReplayedTokenRejectedAfterDescendantsExpired` proves that a consumed parent stays rejected after its shorter lived children expire.",
-   "`ClientScopeResource.update` now validates and persists the same merged state, and `testPartialUpdateKeepsStoredOID4VCAttributes` pins that a stored lifetime and configuration ID survive a partial update.",
-   "The backend default `min(lifetime, max(30 days, 2 * interval))` in `CredentialScopeModel.getRefreshIdleTimeoutInSeconds` leaves room for a wallet that refreshes after the credential expired."
+   "The rotation record now lives until the latest expiry of any token in the family, and `testReplayedTokenRejectedAfterDescendantsExpired` pins exactly that replay case.",
+   "`ClientScopeResource.update` validates and persists the same merged state, so partial updates can neither bypass the checks nor reset stored OID4VCI attributes.",
+   "The backend default `min(lifetime, max(30 days, 2 * interval))` leaves room for a wallet that refreshes only after the credential expired."
   ],
   "findings": [
    {
     "severity": "minor",
     "file": "js/apps/admin-ui/src/client-scopes/details/ScopeForm.tsx",
     "line": 780,
-    "title": "The Admin Console submits its idle timeout default from mount time, so a 30 day interval stores an equal idle timeout.",
-    "impact": "An admin who sets the refresh interval to 30 days in the Admin Console gets a stored idle timeout of 30 days, and wallets that refresh after their credential expired get `invalid_grant`.",
-    "detail": "The idle field gets `defaultValue: computeRefreshIdleTimeoutDefault()`. React Hook Form uses that value only when the `Controller` mounts. On a new scope that is 30 days, from the one year lifetime and the 7 day interval. On an existing scope the OID4VCI block mounts after the stored values are loaded, so the value follows the stored lifetime and interval. After the mount the field no longer follows the interval. On a new scope, an interval above 15 and below 30 days stores 30 days, where the admin guide promises twice the interval. At exactly 30 days `notSmallerThanRefreshInterval` accepts the equal value, and `onSubmit` sends `vc.refresh_idle_timeout_in_seconds=2592000` explicitly. The backend therefore never applies its default, which would be 60 days. Above 30 days the form shows a validation error, so that case is visible. The refresh token is minted at the token endpoint and the credential later with `exp` = issuance + interval, so with the default time claim strategy the token expires first. This is the case that the earlier AI review on this PR raised, and the admin never chose the equal value. The Playwright test `should validate refresh idle timeout against lifetime and refresh interval` asserts the pinning at line 368 of `oid4vci-client-scope.spec.ts`: after the lifetime is set to one day, the idle field still holds 30 days and Save is disabled. That does not make it right, because the admin guide describes a derived default for a value that is not set, and the form never leaves the value unset. Any unrelated edit of a scope without a stored idle timeout also pins the current default, so a later REST change of the interval to 30 days reaches the same state.",
-    "fix": "Leave the idle field empty when no value is stored and show the derived value as a hint, so that `removeEmptyOid4vcAttributes` drops it and the backend derives it. Or recompute the default while the field is untouched. Adjust `oid4vci-client-scope.spec.ts` to match, both the expectation of `30` and the assertion that the 30 day default exceeds a one day lifetime.",
+    "title": "The Admin Console computes the idle timeout default when the field mounts and then stores it.",
+    "impact": "An issuer admin who sets the refresh interval to 30 days in the console stores an idle timeout equal to the interval, and wallets that refresh once the credential expired get `invalid_grant` and need a new authorization.",
+    "detail": "`computeRefreshIdleTimeoutDefault()` is passed as the controller `defaultValue`, which react-hook-form reads only when the field registers. On a new scope the interval is still the 7 day default at that point, so the idle field holds 30 days. On an existing scope without a stored idle timeout the field mounts after `convertToFormValues` loads the stored interval, so the opening value is right, but a later interval change in the same form does not update it. The form submits the field value and the backend stores it, so the derived default in `CredentialScopeModel.getRefreshIdleTimeoutInSeconds()` does not apply. With an interval of exactly 30 days the stored idle timeout equals the interval and passes validation in the form and on the server. The refresh token is issued before the credential, so it expires first. The validation accepts equality as a deliberate admin choice, but here the admin never chose it, because the console filled the field from a stale default. An interval between 15 and 30 days keeps 30 days, which is less slack than the backend default of twice the interval. An interval above 30 days or a lifetime below 30 days is not silent. The form then shows an error on the idle field that the admin never touched and disables Save, and the new Playwright test pins that for a 1 day lifetime. The help text says the field defaults to twice the interval if not set, but in the console it is always set. The refresh interval field uses the same mount time pattern.",
+    "fix": "In the existing `useEffect`, recompute the idle field with `setValue` when the lifetime or the interval changes and the idle field is not dirty. Or leave it empty by default, show the derived value as a hint, and let `removeEmptyOid4vcAttributes` omit it so the backend derives it. Adjust the Playwright test that expects the fixed 30 day value.",
     "context": [
      [
       "+",
@@ -1705,55 +1705,14 @@
       "                defaultValue: computeRefreshIdleTimeoutDefault(),"
      ]
     ]
-   },
-   {
-    "severity": "followup",
-    "file": "docs/documentation/server_admin/topics/oid4vci/vc-issuer-configuration.adoc",
-    "line": 417,
-    "title": "The changed refresh token lifetime on upgrade has no upgrade or release note.",
-    "impact": "An issuer that upgrades with default settings sees wallets that were offline for more than 30 days fail with `invalid_grant`, and no note explains why.",
-    "detail": "Before this PR an OID4VCI refresh token lived until the credential record expired, by default one year. After the upgrade every newly minted token gets the derived 30 day idle timeout, also for existing scopes that never set `vc.refresh_idle_timeout_in_seconds`. The admin guide describes the new setting, but neither the upgrading guide nor the release notes mention the changed default. The feature is preview, so the change is allowed, but operators should learn about it before wallets start failing.",
-    "fix": "Add a short entry to the next upgrading guide. It should name the new attribute and the 30 day default, and say how to restore the old behaviour by setting the idle timeout to the credential lifetime.",
-    "context": [
-     [
-      "@",
-      null,
-      null,
-      "@@ -414,6 +414,10 @@ After selecting the OID4VCI protocol, the following configuration fields become"
-     ],
-     [
-      " ",
-      414,
-      414,
-      "| `604800` seconds (7 days), or credential lifetime if shorter"
-     ],
-     [
-      " ",
-      415,
-      415,
-      "| How often the wallet should refresh the credential. This sets the expiration (`exp` claim) of the issued VC JWT. If not explicitly set, defaults to 7 days or the credential lifetime, whichever is smaller. The credential can be refreshed using the refresh token as long as the credential lifetime has not expired. Must not exceed the credential lifetime."
-     ],
-     [
-      " ",
-      416,
-      416,
-      ""
-     ],
-     [
-      "+",
-      null,
-      417,
-      "| Credential Refresh Idle Timeout"
-     ]
-    ]
    }
   ],
   "discussion": [
    {
     "ref": "t4798806099",
-    "status": "open",
-    "point": "The derived idle timeout equalled the refresh interval for intervals of 30 days or more, so the refresh token expired before the credential it should renew.",
-    "answer": "The formula `min(lifetime, max(30 days, 2 * interval))` is now right in both `CredentialScopeModel.getRefreshIdleTimeoutInSeconds` and `computeRefreshIdleTimeoutDefault`, and accepting an equal value that an admin sets on purpose is fine. The Admin Console evaluates the formula only when the idle field mounts and then submits that value, so an admin who sets a 30 day interval stores a 30 day idle timeout without choosing it. The finding on `ScopeForm.tsx` line 780 covers that.",
+    "status": "fixed",
+    "point": "The derived idle timeout equalled the refresh interval for intervals of 30 days or more, so the refresh token expired before the credential.",
+    "answer": "The default is now `min(lifetime, max(30 days, 2 * interval))` in `CredentialScopeModel.getRefreshIdleTimeoutInSeconds()` and in `computeRefreshIdleTimeoutDefault()`, and keeping equality valid as a deliberate admin choice is fine. One gap remains in the console. The form computes that default only when the field mounts, so an interval changed afterwards in the same form keeps the old value, and this review raises that separately.",
     "kind": "thread",
     "where": "server-spi-private/src/main/java/org/keycloak/models/oid4vci/CredentialScopeModel.java:249",
     "authors": [
@@ -1766,8 +1725,8 @@
    {
     "ref": "t4798806109",
     "status": "fixed",
-    "point": "A partial update reset omitted OID4VCI attributes such as the lifetime and the credential configuration ID to their defaults.",
-    "answer": "Fixed. `ClientScopeResource.update` at lines 155 to 159 now overlays the submission on the stored attributes, applies `addClientScopeDefaults` to that merged state, then validates and persists it, so `putIfAbsent` and the configuration ID lookup see the stored values. `testPartialUpdateKeepsStoredOID4VCAttributes` covers a stored two year lifetime and a custom configuration ID.",
+    "point": "A partial update reset omitted OID4VCI attributes such as the lifetime and the configuration ID to their defaults.",
+    "answer": "`ClientScopeResource.update` now overlays the submission on the stored attributes, applies the protocol defaults to that merged state, and validates and writes exactly that state. `testPartialUpdateKeepsStoredOID4VCAttributes` covers a stored two year lifetime and a custom configuration ID.",
     "kind": "thread",
     "where": "services/src/main/java/org/keycloak/services/resources/admin/ClientScopeResource.java:144",
     "authors": [
@@ -1784,19 +1743,16 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I narrowed the last summary sentence to an admin who sets the interval to 30 days in the form, because an existing scope that already stores a 30 day interval mounts the idle field at 60 days.",
-    "I added to the minor finding that an existing scope mounts the OID4VCI block after the stored values are loaded, because that limits the problem to intervals changed after the mount.",
-    "I added the ranges around the failing case to the minor finding, because between 15 and 30 days a new scope only departs from the documented default and above 30 days the form shows an error.",
-    "I qualified the claim that the token expires first with the default time claim strategy, because rounding or randomizing the issuance time can move the credential expiry earlier.",
-    "I named the earlier AI review on this PR in the minor finding, because the open thread needs the finding to say who raised the point.",
-    "I cited the Playwright test that asserts the pinned default and said why it is still wrong, and I extended the fix to both spec places, because the spec makes the behaviour look intended.",
-    "I rewrote the answer for `t4798806099` to three sentences that also credit the corrected `computeRefreshIdleTimeoutDefault`, because the draft answer had four sentences and said only the backend was fixed."
+    "Narrowed the impact and detail of the `ScopeForm.tsx` finding, because only an interval of exactly 30 days is stored silently as equality, while an interval above 30 days or a lifetime below 30 days blocks Save with a visible error.",
+    "Added a sentence to the finding on why the author's reason for accepting equality does not cover this case, because the console sets the value and not the admin.",
+    "Shortened the summary from five sentences to four, because the answer format allows two to four.",
+    "Replaced `non-use` with `without use` in the EUDI note, because the style rules forbid dashes."
    ]
   },
-  "sha": "b18353e7211775d6c22bc60350d3fa4ec834b56f",
+  "sha": "321beb4fdb6fa717accd1eb523278d56ab40ab32",
   "notes": [],
-  "discussed": "2026-12-04T13:36:16Z",
-  "date": "2026-12-04"
+  "discussed": "2026-12-10T08:49:14Z",
+  "date": "2026-12-11"
  },
  "53894": {
   "sha": "5cbed3777a2c5c94b42eca2a6fda821330aa3da4",
@@ -6301,13 +6257,13 @@
  },
  "55975": {
   "verdict": "approve",
-  "headline": "Linear digest indexing keeps SD-JWT parsing results identical and removes the quadratic ghost scan.",
-  "summary": "The PR replaces the per disclosure tree search in `SdJwtVP.of` with two passes that index digest values found in the issuer payload and inside each disclosure. Each disclosure is then classified by set and map lookups. The classification matches the old code exactly, including the chosen parent for recursive digests, because both versions walk the same `HashMap` in the same order and keep the first match. The new `testManyGhostDisclosures` test covers the complexity fix, so nothing needs to change.",
-  "eudi": "Parsing an SD-JWT VC presentation in `SdJwtVP.of` is now linear, so a presentation with many unreferenced disclosures no longer costs quadratic work. Verification semantics do not change, because `SdJwtVerificationContext` still rejects unreferenced disclosures on its own walk.",
+  "headline": "Linear digest indexing removes the quadratic SD-JWT parse and keeps classification behaviour unchanged.",
+  "summary": "The PR replaces the per-disclosure tree search in `SdJwtVP.of` with one pass over the issuer payload and one pass over each disclosure, both backed by hash lookups. The new code classifies digests exactly as the old code did, with the same self-reference skip and the same parent choice, because `putIfAbsent` over the same `HashMap` iteration order matches the old first-match `break`. A 20000 ghost disclosure test with a timeout guards the complexity fix, and nothing needs to change before merge.",
+  "eudi": "Any verifier that parses wallet SD-JWT VC presentations through `SdJwtVP.of` can no longer be slowed down by a presentation with many unreferenced disclosures. The method returns the same classification for the same input as before, so no caller sees a behaviour change.",
   "good": [
-   "The rewrite keeps the old semantics, including the self reference skip and the first parent wins rule through `putIfAbsent`.",
-   "Parsing cost is now linear in the size of the payload and the disclosures instead of quadratic in the number of disclosures.",
-   "The new regression test parses 20000 generated ghost disclosures under a 5 second timeout, and the existing `testS7_3_*` tests still pin the recursive and ghost digest counts."
+   "The rewrite keeps the old semantics exactly, including the self-reference skip and the first-parent choice for digests that appear in several disclosures.",
+   "The new `testManyGhostDisclosures` test should exceed its timeout with the old nested scan, so it guards the fix.",
+   "The change stays small and limited to one method plus two helpers."
   ],
   "findings": [],
   "discussion": [],
@@ -6316,14 +6272,12 @@
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
-   "changes": [
-    "Reworded the third good point to say the `testS7_3_*` tests pin the recursive and ghost digest counts, because they assert only the sizes of the two collections and not their contents."
-   ]
+   "changes": []
   },
-  "sha": "0af8092b8971abb7cb2b2226eff0b3cc1e6d50bb",
+  "sha": "5da5e0b4f5470feed774a93ac807ec3109a2eb53",
   "notes": [],
   "discussed": "",
-  "date": "2026-12-10"
+  "date": "2026-12-11"
  },
  "55988": {
   "verdict": "comment",
@@ -6496,5 +6450,333 @@
   "notes": [],
   "discussed": "",
   "date": "2026-12-10"
+ },
+ "56068": {
+  "verdict": "comment",
+  "headline": "Clean removal of the legacy JWS enum, but one restart cookie test lost its kid.",
+  "summary": "The PR removes the deprecated `org.keycloak.jose.jws.Algorithm` enum, the `AlgorithmType` enum and the legacy `RSAProvider`, `HMACProvider` and `ECDSAProvider` classes. `JWSHeader` now keeps `alg` as a raw string, and `TokenVerifier` verifies only through a `SignatureVerifierContext`. In the changed production call sites shown in the diff that verify a signature, each move from `getAlgorithm().name()` to `getRawAlgorithm()` still looks up the provider by the exact header value and rejects a missing provider, so verification of the algorithms the old enum listed behaves as before. The upgrade note covers the main API removals, and the only open point is lost kid coverage in a restart cookie test.",
+  "eudi": "For EUDI deployments the OID4VCI proof and key attestation checks in `JwtProofValidator` and `AttestationValidatorUtil` behave as before. They still check the header `alg` against the supported asymmetric algorithm list before any key lookup.",
+  "good": [
+   "The production callers in the diff that verify a signature now pass `alg` unchanged to the provider lookup, so the enum no longer acts as a second algorithm list.",
+   "`DockerAuthV2Protocol` moves the Docker key id onto the `KeyWrapper`, so `JWSBuilder.sign` does not silently drop it.",
+   "The upgrade note names a replacement for the `Algorithm` enum, the `JWSBuilder` methods and the `TokenVerifier` key setters."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/forms/RestartCookieTest.java",
+    "line": 255,
+    "title": "The Keycloak 2.5 restart cookie fixture no longer carries a `kid`.",
+    "impact": "The test now runs the same no kid fallback as the 1.9 test, so the kid lookup in the legacy cookie path is no longer covered.",
+    "detail": "`JWSBuilder.sign` overwrites the builder `kid` with `signer.getKid()`. The `KeyWrapper` here has no kid, so `.kid(activeKey.getKid())` on line 257 has no effect and the token has no `kid` header. `DefaultTokenManager.decode` then takes the active key fallback, which is what `testRestartCookieBackwardsCompatible_Keycloak19` already tests. The Copilot review raised this point and mposolda called it valid.",
+    "fix": "Add `.kid(activeKey.getKid())` to the `KeyWrapper.create()` chain and drop the now useless builder call. The other option is to delete both legacy cookie tests and `OLD_RESTART_COOKIE_JSON`, as mposolda suggested. The old cookie fallback in `RestartLoginCookie.decryptAndDecode` and `DefaultTokenManager.decode` stays in production either way, so deleting the tests leaves that code without these tests.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -251,10 +252,11 @@ public class RestartCookieTest extends AbstractTestRealmKeycloakTest {"
+     ],
+     [
+      " ",
+      251,
+      252,
+      ""
+     ],
+     [
+      " ",
+      252,
+      253,
+      "            KeyManager.ActiveHmacKey activeKey = session.keys().getActiveHmacKey(realm);"
+     ],
+     [
+      " ",
+      253,
+      254,
+      ""
+     ],
+     [
+      "+",
+      null,
+      255,
+      "            KeyWrapper keyWrapper = KeyWrapper.create().algorithm(Algorithm.HS256).secretKey(activeKey.getSecretKey()).build();"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+    "line": 691,
+    "title": "The upgrade note leaves out a few public signature changes.",
+    "impact": "Extension authors who build `JWSHeader` objects or read `OAuth2Constants.DPOP_DEFAULT_ALGORITHM` find the change only when compilation fails. The `createSignedRequestToken` and `verifySignature` changes show up only at runtime.",
+    "detail": "The `JWSHeader` constructors now take a `String` algorithm, `JWSHeader.setAlgorithm` is gone, `OAuth2Constants.DPOP_DEFAULT_ALGORITHM` is now a `String`, and `OIDCWellKnownProvider.DEFAULT_CLIENT_AUTH_SIGNING_ALG_VALUES_SUPPORTED` was removed. The public `JWTClientSecretCredentialsProvider.createSignedRequestToken(clientId, realmInfoUrl, algorithm)` also changed. It used to sign with HS256 for any value other than HS384 or HS512, including null. Now it fails for a null or unknown value. `TokenVerifier.verifySignature` now rethrows `TokenSignatureInvalidException` directly instead of wrapping it in a `VerificationException`, which changes caught types and error messages without a compile error. The note lists `AlgorithmType` under deprecated classes, but the enum had no `@Deprecated` annotation.",
+    "fix": "Add one line for the `JWSHeader` constructors and setter, one for the two constants, and one for the stricter `createSignedRequestToken` behaviour. Mention the unwrapped `TokenSignatureInvalidException` next to the `TokenVerifier` lines. Drop the word deprecated for `AlgorithmType`.",
+    "context": [
+     [
+      "+",
+      null,
+      686,
+      "* `org.keycloak.jose.jws.crypto.RSAProvider` \u2014 legacy RSA sign/verify, replaced by the `SignatureProvider` SPI"
+     ],
+     [
+      "+",
+      null,
+      687,
+      "* `org.keycloak.jose.jws.crypto.HMACProvider` \u2014 legacy HMAC sign/verify, replaced by the `SignatureProvider` SPI"
+     ],
+     [
+      "+",
+      null,
+      688,
+      "* `org.keycloak.jose.jws.crypto.ECDSAProvider` \u2014 legacy ECDSA verify, replaced by the `SignatureProvider` SPI"
+     ],
+     [
+      "+",
+      null,
+      689,
+      "* `org.keycloak.jose.jws.crypto.SignatureProvider` \u2014 the legacy signature provider interface"
+     ],
+     [
+      "+",
+      null,
+      690,
+      ""
+     ],
+     [
+      "+",
+      null,
+      691,
+      "`JWSHeader.getAlgorithm()` has been removed."
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "t4887305981",
+    "status": "open",
+    "point": "The Keycloak 2.5 restart cookie fixture loses its `kid` because `JWSBuilder.sign` takes the kid from the signer, and the reply asks whether these 1.9 and 2.5 compatibility tests are still needed.",
+    "answer": "The point holds at this commit, because line 255 builds the `KeyWrapper` without a kid and the token repeats the 1.9 case. It affects tests only, and setting the kid on the wrapper fixes it in one line. Deleting both tests also works, but the old cookie fallback in `RestartLoginCookie.decryptAndDecode` and `DefaultTokenManager.decode` stays in production and would lose this coverage.",
+    "kind": "thread",
+    "where": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/forms/RestartCookieTest.java:255",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56068#discussion_r4889043322",
+    "date": "2026-12-11",
+    "last": 4889043322
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the attribution in the first finding, because the conversation has no tracker review and the Copilot review raised the point with mposolda confirming it.",
+    "Named mposolda in the fix of the first finding and added that the old cookie fallback stays in production, because deleting the tests is not a neutral choice.",
+    "Narrowed the third good point, because the upgrade note lists `AlgorithmType` and the legacy `SignatureProvider` interface without a replacement.",
+    "Cut the discussion answer to three sentences and replaced the claim that both options are equally fine, because the format allows at most three sentences and the fallback code remains.",
+    "Limited the third summary sentence to call sites that verify a signature, because `SecureSigningAlgorithmForSignedJwtExecutor` checks an allow list and `TokenManager` only compares against `none`.",
+    "Added the unwrapped `TokenSignatureInvalidException` in `TokenVerifier.verifySignature` to the upgrade note nit, because it is a silent behaviour change that the note does not mention.",
+    "Stopped calling `AlgorithmType` deprecated in the summary, because the second finding says the enum had no `@Deprecated` annotation.",
+    "Limited the first good point to callers that verify a signature, for the same reason as the summary sentence.",
+    "Added to the impact of the second finding that the `createSignedRequestToken` and `verifySignature` changes show up only at runtime, because the old wording covered only compile errors."
+   ]
+  },
+  "sha": "0c1d907591f6cb6cb213c06db550052b819cd0a8",
+  "notes": [],
+  "discussed": "2026-12-11T14:28:14Z",
+  "date": "2026-12-11"
+ },
+ "56109": {
+  "verdict": "changes",
+  "headline": "Matching `PRE_TOKEN_REQUEST` can make a scoped reject policy block every code exchange.",
+  "summary": "The PR makes `GrantTypeCondition` vote on `PRE_TOKEN_REQUEST` and `TOKEN_REQUEST` for `authorization_code`, so policies keyed on that grant now reach executors on the code exchange. The `TOKEN_REQUEST` part is correct, because among the registered grant types only `AuthorizationCodeGrantType` fires these events and `TokenRequestContext` gives other conditions the client and scope. The `PRE_TOKEN_REQUEST` part is unsafe. `ClientScopesCondition` abstains on `PreTokenRequestContext`, and the default policy mode skips abstentions, so a policy that combines `grant-type` with `client-scopes` now fires on every code exchange in the realm.",
+  "eudi": "The OID4VCI pre-authorized code flow is unaffected, because `PreAuthorizedCodeGrantType` fires no client policy events. Issuers that use the authorization code flow with a scoped `reject-request` policy would see every wallet token request fail after upgrade.",
+  "good": [
+   "The `TOKEN_REQUEST` mapping matches how `TOKEN_RESPONSE` was already handled, and among the registered grant types only `AuthorizationCodeGrantType` fires it.",
+   "The unit test covers a grant that matches and one that does not for both events."
+  ],
+  "findings": [
+   {
+    "severity": "major",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/condition/GrantTypeCondition.java",
+    "line": 106,
+    "title": "A `grant-type` plus `client-scopes` policy now applies to every code exchange on `PRE_TOKEN_REQUEST`.",
+    "impact": "A realm in the default policy mode with `grant-type` `authorization_code`, `client-scopes` X and `reject-request` to block code flow for scope X rejects every code exchange for every client after upgrade.",
+    "detail": "`PreTokenRequestContext` implements only `ClientModelContext`, so `ClientScopesCondition.applyPolicy` returns ABSTAIN for it. In the default mode `DefaultClientPolicyManager.isSatisfied` skips ABSTAIN and treats one YES as satisfied. Before this PR both conditions abstained on `PRE_TOKEN_REQUEST`, so the policy did not apply there. On `AUTHORIZATION_REQUEST`, `TOKEN_REQUEST` and `TOKEN_RESPONSE` the contexts are `ScopeParameterContext` instances, so `client-scopes` votes NO for other scopes and the policy stayed scoped. Now `grant-type` votes YES on `PRE_TOKEN_REQUEST` and the policy applies regardless of client and scope. `RejectRequestExecutor` throws on every event except `AUTHORIZATION_REQUEST_REDIRECT_URI`, so `TokenEndpoint.processGrantRequest` fails at `grant.preProcess` for all clients. A negated `grant-type` condition that lists any other grant is hit the same way, because its NO on `PRE_TOKEN_REQUEST` is flipped to YES where it used to abstain. Policies in `STRICT` mode are not affected. Conditions that always vote, such as `any-client`, already have this gap on `PRE_TOKEN_REQUEST`, but this PR extends it to existing `grant-type` policies that were scoped correctly until now. The docs describe `grant-type` combined with `client-scopes` as the way to block token exchange for a scope, and the same pattern with `authorization_code` is what breaks. The description says `PRE_TOKEN_REQUEST` is matched for the DPoP enforcer. That reason does not hold, because `checkPreTokenRequest` only rejects a `useDPoP` client without a DPoP header, and `DPoPUtil.handleDPoPHeader` in `TokenEndpoint` rejects that request with the same `DPoP proof is missing` error after client authentication.",
+    "fix": "Drop `PRE_TOKEN_REQUEST` from the `authorization_code` case and match only `TOKEN_REQUEST`, where `TokenRequestContext` lets `client-scopes` vote. Remove the `PreTokenRequestContext` assertions from `GrantTypeConditionTest`. Add a case to `ClientPoliciesTest.testClientGrantTypeCondition` that combines `grant-type` `authorization_code` with `client-scopes` and a rejecting executor, and asserts that a code exchange for a client without that scope still succeeds.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -103,6 +103,8 @@ public class GrantTypeCondition extends AbstractClientPolicyConditionProvider<Gr"
+     ],
+     [
+      " ",
+      103,
+      103,
+      "            case BACKCHANNEL_TOKEN_RESPONSE:"
+     ],
+     [
+      " ",
+      104,
+      104,
+      "                if (isGrantMatching(OAuth2Constants.CIBA_GRANT_TYPE)) return ClientPolicyVote.YES;"
+     ],
+     [
+      " ",
+      105,
+      105,
+      "                return ClientPolicyVote.NO;"
+     ],
+     [
+      "+",
+      null,
+      106,
+      "            case PRE_TOKEN_REQUEST:"
+     ]
+    ]
+   },
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/condition/GrantTypeCondition.java",
+    "line": 107,
+    "title": "The change alters which existing policies apply on upgrade but has no upgrade note.",
+    "impact": "An admin with a `grant-type` `authorization_code` policy and `holder-of-key-enforcer` or `secure-client-authenticator` sees code exchanges that worked before start failing after upgrade.",
+    "detail": "Before this PR `grant-type` abstained on `TOKEN_REQUEST`. A policy whose only condition is `grant-type` `authorization_code` was therefore never satisfied there, and its token request executors did not run. Now they run. The change also works the other way. A policy with `grant-type` set to another grant plus a client condition such as `client-roles` used to run its `TOKEN_REQUEST` executors on the code exchange, because `grant-type` abstained. Now `grant-type` votes NO and those executors stop without any error. Both results match the documented meaning of the condition, but admins who relied on the old gap get no warning.",
+    "fix": "Add a short entry to `docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc` that says `grant-type` now votes on the authorization code token request, in both directions.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -103,6 +103,8 @@ public class GrantTypeCondition extends AbstractClientPolicyConditionProvider<Gr"
+     ],
+     [
+      " ",
+      103,
+      103,
+      "            case BACKCHANNEL_TOKEN_RESPONSE:"
+     ],
+     [
+      " ",
+      104,
+      104,
+      "                if (isGrantMatching(OAuth2Constants.CIBA_GRANT_TYPE)) return ClientPolicyVote.YES;"
+     ],
+     [
+      " ",
+      105,
+      105,
+      "                return ClientPolicyVote.NO;"
+     ],
+     [
+      "+",
+      null,
+      106,
+      "            case PRE_TOKEN_REQUEST:"
+     ],
+     [
+      "+",
+      null,
+      107,
+      "            case TOKEN_REQUEST:"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/context/PreTokenRequestContext.java",
+    "line": 19,
+    "title": "`PreTokenRequestContext` carries no scope, so scoped policies lose their scope on `PRE_TOKEN_REQUEST`.",
+    "impact": "A realm with `any-client`, `client-scopes` X and `reject-request` to block scope X already rejects every code exchange today.",
+    "detail": "`PreTokenRequestContext` implements only `ClientModelContext`, so `ClientScopesCondition` abstains on it. In the default mode any policy that pairs `client-scopes` with a condition that votes YES on `PRE_TOKEN_REQUEST` is satisfied there for all scopes. This existed before the PR and is the root cause of the major finding. The context already resolves the client session from the code in `getClient`, so it could also return the `scope` note of that session.",
+    "fix": "In a later PR let `PreTokenRequestContext` implement `ScopeParameterContext` and return the scope note of the resolved client session. After that `GrantTypeCondition` can match `PRE_TOKEN_REQUEST` safely.",
+    "context": [
+     [
+      " ",
+      null,
+      14,
+      "import org.jboss.logging.Logger;"
+     ],
+     [
+      " ",
+      null,
+      15,
+      ""
+     ],
+     [
+      " ",
+      null,
+      16,
+      "import static org.keycloak.OAuth2Constants.CODE;"
+     ],
+     [
+      " ",
+      null,
+      17,
+      "import static org.keycloak.protocol.oidc.utils.OAuth2CodeParser.CACHE_KEY_PREFIX;"
+     ],
+     [
+      " ",
+      null,
+      18,
+      ""
+     ],
+     [
+      " ",
+      null,
+      19,
+      "public class PreTokenRequestContext implements ClientModelContext {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Extended the major finding with the negated `grant-type` case and the `STRICT` mode exception, because `DefaultClientPolicyManager.isSatisfied` flips NO to YES but leaves ABSTAIN alone.",
+    "Corrected the major finding's docs claim, because the docs example is token exchange and not the authorization code grant.",
+    "Added to the major finding that both DPoP checks return the same `DPoP proof is missing` error, and corrected the timing to after client authentication, because `handleDPoPHeader` runs after `checkClient`.",
+    "Added the `GrantTypeConditionTest` assertions to the major finding's fix, because they assert YES on `PRE_TOKEN_REQUEST`.",
+    "Added a followup finding on `PreTokenRequestContext`, because `any-client` with `client-scopes` already loses its scope on `PRE_TOKEN_REQUEST` and that is the root cause of the major finding, and added one sentence on it to the major finding.",
+    "Added the quiet direction to the upgrade note finding, because policies for other grants now stop running `TOKEN_REQUEST` executors on the code exchange."
+   ]
+  },
+  "sha": "f052eb5a71b437741c3c26510b178231a17eb96e",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-11"
+ },
+ "55981": {
+  "verdict": "approve",
+  "headline": "JWT Authorization Grant providers can now verify federated client assertions safely, off by default.",
+  "summary": "The PR lets a JWT Authorization Grant identity provider act as a client assertion issuer for the `federated-jwt` client authenticator. It reuses `FederatedJWTClientValidator` and the OIDC provider config keys, gates the new type on `supportsClientAssertions` in `isType`, and adds issuer uniqueness against other client assertion providers. It also sets the key algorithm from the JWT header when the JWK has no `alg`, matching `OIDCIdentityProvider.verifySignature`. I found nothing that must change.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. Wallet providers and issuers that run workload identity tokens through a JWT Authorization Grant provider can now use the same provider for client authentication at the token endpoint.",
+  "good": [
+   "`isType` reports `CLIENT_ASSERTION` only when the option is on, so the issuer lookup and the uniqueness check ignore providers that did not opt in and existing realms keep working.",
+   "Setting the algorithm from the header is safe because `InfinispanPublicKeyStorageProvider.getPublicKey` returns a clone, and `SignatureProvider.checkKeyForVerification` rejects a header `alg` that does not match the key type.",
+   "The new test class inherits the shared client assertion suite, so signature, audience, expiry, max expiration and `alg: none` cases all run against the new provider."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "17532982a2cefaf5e29e2fde147c1ec50ae69ad9",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-11"
  }
 }
