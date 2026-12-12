@@ -6778,5 +6778,365 @@
   "notes": [],
   "discussed": "",
   "date": "2026-12-11"
+ },
+ "55971": {
+  "verdict": "approve",
+  "headline": "Adds OpenID Connect logout conformance plans to CI with careful per-run client setup.",
+  "summary": "The PR adds a new matrix job, `OidcLogoutTestSuite`. It runs the RP-Initiated, Front-Channel, Back-Channel and Session Management OP plans of the conformance suite against Keycloak, and it adds new scripted browser flows in `BrowserInteraction`. Only test code, the README and the workflow matrix change, so production Keycloak is not affected. The per-run alias handling, the undo stack in `aliasCreated` and the screenshot selectors hold up against `AbstractConformanceTest` and the `logout-confirm.ftl`, `error.ftl` and `info.ftl` templates, and I found nothing that must change.",
+  "eudi": "This has no direct effect on EUDI deployments. Issuers and verifiers that use Keycloak's browser SSO now get regression coverage for RP-Initiated, front-channel and back-channel logout.",
+  "good": [
+   "`aliasCreated` registers each client's restore before it updates the client, and it undoes the work in reverse order when an update fails, so a retry starts clean.",
+   "The REVIEW screenshots wait for elements that only the expected page has (`kc-error-message` or `kc-logout-confirm`, and the logged out text). In the modules where Keycloak must not redirect back, a wrong immediate logout therefore fails the test and does not pass as REVIEW.",
+   "The disabled session check module is documented in the class, the README and the description, with the exact reason it fails."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Dropped the nit on the back-channel logout URI because the choice is documented as deliberate, both routes reach the same suite port on the Docker host so nothing fails, and `externalUri` in `OpenIdConformanceServer` already exists on main for exactly this call.",
+    "Narrowed the second good point to the modules where Keycloak must not redirect back, because the click on `kc-logout` in `ConfirmLogoutWithScreenshot` is optional and that flow would not notice a skipped confirmation."
+   ]
+  },
+  "sha": "8a4dc1dc795254fbc0de0399f428d41f124ad848",
+  "notes": [],
+  "discussed": "2026-12-09T07:46:17Z",
+  "date": "2026-12-12"
+ },
+ "56142": {
+  "verdict": "comment",
+  "headline": "Narrow service account fallback is sound but reopens the client recreation gap.",
+  "summary": "The PR lets `lookupUserFromStatelessToken` resolve a stateless token whose `sub` and `preferred_username` both carry the service account username, as long as the user is the service account of the enabled `azp` client. The guard is tight against cross user resolution. A token of this shape is not bound to a user id, so it survives deletion and recreation of the client and authenticates as the new service account. The tests are stubbed unit tests for the happy path and a disabled client, and no test issues a real token of this shape.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. It only touches bearer, introspection and userinfo resolution of client credentials tokens, which an issuer backend may use for service to service calls.",
+  "good": [
+   "The fallback demands three independent matches: `sub` equals the username, the user is a service account, and its link is the enabled `azp` client.",
+   "The change is small and keeps the existing pairwise path untouched.",
+   "Short circuit order means no extra pairwise mapper work on the new path."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java",
+    "line": 363,
+    "title": "Username subject tokens stay valid after the client is deleted and recreated.",
+    "impact": "An admin or a Terraform apply deletes and recreates client `fachlogik` to revoke it, and a token issued before that still authenticates as the new service account until it expires.",
+    "detail": "The existing `ServiceAccountAdvancedScenariosTest.tokenInvalidAfterClientRecreated` and its pairwise variant show that the repository guards this property. Both rely on `sub` being derived from the old user id. `ClientManager.removeClient` deletes the old service account user, so `getUserById` and both fallbacks fail after recreation. With a username `sub`, `ClientManager.enableServiceAccount` names the new service account `service-account-` plus the same `clientId`, so `isServiceAccountSubjectMatching` compares the new user against the new client UUID and returns true. Unless the admin sets `notBefore` on the new client it stays 0, and `createTransientSessionForClient` attaches a fresh client session, so `isClientValid` and `isUserValid` in `AuthenticationManager.verifyIdentityToken` also pass. Introspection passes the same way through `verifyClient` and `isUserValid` in `AccessTokenIntrospectionProvider`. Copilot raised the same point in its review.",
+    "fix": "Reject the match when the service account user was created after the token was issued. `JpaUserProvider.addUser` sets `createdTimestamp` in milliseconds from the same clock as `iat`, and `iat` is in whole seconds. Compare in seconds, such as `user.getCreatedTimestamp() != null && token.getIat() != null && user.getCreatedTimestamp() / 1000 > token.getIat()`. A comparison in milliseconds would reject a valid token that was issued in the same second in which the client was created, which is common in automated provisioning. Add a username subject variant of `tokenInvalidAfterClientRecreated`.",
+    "context": [
+     [
+      "+",
+      null,
+      358,
+      "        if (!Objects.equals(token.getSubject(), user.getUsername())"
+     ],
+     [
+      "+",
+      null,
+      359,
+      "                || user.getServiceAccountClientLink() == null"
+     ],
+     [
+      "+",
+      null,
+      360,
+      "                || token.getIssuedFor() == null) {"
+     ],
+     [
+      "+",
+      null,
+      361,
+      "            return false;"
+     ],
+     [
+      "+",
+      null,
+      362,
+      "        }"
+     ],
+     [
+      "+",
+      null,
+      363,
+      "        ClientModel client = realm.getClientByClientId(token.getIssuedFor());"
+     ]
+    ]
+   },
+   {
+    "severity": "minor",
+    "file": "services/src/test/java/org/keycloak/protocol/oidc/TokenManagerTest.java",
+    "line": 80,
+    "title": "No test issues a real username subject token or covers the service account link checks.",
+    "impact": "A later refactor that drops the `getServiceAccountClientLink` comparison would let a username subject token resolve to a user that is not the service account of the `azp` client, and no test would fail.",
+    "detail": "Both new tests use a matching `sub`, a matching username and the same client UUID. The disabled client test pins the `isEnabled()` check only. The subject comparison is covered indirectly, because the default token in `tokenInvalidAfterClientRecreated` carries the old user id as `sub` and would become active again without it. The two link checks, a user with no service account link and a service account of another client, have no test. The fix itself is shown only with `Proxy` stubs. No test configures a client so that `sub` holds the service account username, so the regression from #56009 is not demonstrated end to end. Copilot raised the missing negative cases too.",
+    "fix": "Add a variant of `assertTokenInvalidAfterClientRecreated` in `ServiceAccountAdvancedScenariosTest` for a client whose mapper writes the service account username into `sub`. Its second step then proves the positive case with a real token. Add negative cases for a user with no service account link and for a service account of a different client than `azp`. With an enabled client these cases reach `isPairwiseSubjectMatching`, which passes the client to `ModelToRepresentation.toRepresentation`, so the stubs must support that call or the cases belong in the integration test.",
+    "context": [
+     [
+      "+",
+      null,
+      75,
+      "                \"getUsername\", \"service-account-fachlogik\","
+     ],
+     [
+      "+",
+      null,
+      76,
+      "                \"getServiceAccountClientLink\", \"client-uuid\"));"
+     ],
+     [
+      "+",
+      null,
+      77,
+      "        assertSame(serviceAccount, lookupStateless(serviceAccount, \"fachlogik\"));"
+     ],
+     [
+      "+",
+      null,
+      78,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      79,
+      ""
+     ],
+     [
+      "+",
+      null,
+      80,
+      "    @Test"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the fix of the recreation finding to compare in whole seconds, because `createdTimestamp > iat * 1000` rejects valid tokens issued in the same second in which the service account was created.",
+    "Added to the recreation finding that the pairwise variant of the existing test guards the same property and that introspection passes through `verifyClient` and `isUserValid`, because I verified both in the code.",
+    "Narrowed the test finding to the service account link checks and the missing end to end test, because the existing `tokenInvalidAfterClientRecreated` already fails when the subject comparison is dropped.",
+    "Replaced the sentence about stubs unboxing null primitives with the verified fact that negative cases reach `ModelToRepresentation.toRepresentation` through `isPairwiseSubjectMatching`, because only that call is confirmed in `PairwiseSubMapperUtils`.",
+    "Dropped the Javadoc nit, because the comment says such tokens may carry the username, which is accurate, and the point is wording only.",
+    "Adjusted the last summary sentence to match the narrowed test finding."
+   ]
+  },
+  "sha": "79aa58c1156af2644847ad5b91ce6718ffb13353",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-12"
+ },
+ "56028": {
+  "verdict": "approve",
+  "headline": "Unique tombstone markers stop a retried claim from succeeding twice during cache rebalance.",
+  "summary": "The PR claims single-use entries in both providers by replacing them with a tombstone that carries a random UUID, filters tombstones out of every read path, and adds a local checker that rejects code relying on Infinispan remove results. The idea is sound because a retried conditional write succeeds only when the current value is the expected value or this caller's own new value. A unique non-null marker therefore cannot match another caller's claim or an absent key, which is what made the old `remove(key, value)` unsafe. I found nothing that must change, and the only note concerns a possible backport to a patch release.",
+  "eudi": "Authorization codes and PAR request URIs can no longer be redeemed twice while a Keycloak or Infinispan node joins or leaves, which protects the code flow that OID4VCI issuance builds on. The OID4VCI `c_nonce` and pre-authorized code checks use `putIfAbsent` and `contains`, which also ignore tombstones.",
+  "good": [
+   "The marker is unique and non-null, so Infinispan's retry rule that accepts either the expected value or the new value can no longer report another caller's claim as a success.",
+   "Every read path filters tombstones in both providers: `get`, `contains`, `replace` and `putIfAbsent`. A consumed key behaves as absent and can be used again, and the new server test covers this.",
+   "The embedded cleanup is best effort and runs after ownership is decided, so a cleanup failure cannot burn a code that was claimed successfully."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanSingleUseObjectProvider.java",
+    "line": 82,
+    "title": "Nodes without this change read a tombstone as a live entry with empty notes.",
+    "impact": "If this fix is backported to a 26.x patch release and rolled out node by node against an external Infinispan, an old node can accept a PAR `request_uri` that a new node has already consumed.",
+    "detail": "Old nodes drop the unknown protobuf fields 2 and 3, so a tombstone decodes as a normal entity with `Map.of()` notes. The remote tombstone lives for 60 seconds with no cleanup. During that time an old node's `remove` returns an empty map instead of null. `OIDCLoginProtocol` only checks `removeRequestObject(...) == null`, so a second flow that already passed the PAR `get` would continue. Authorization codes fail closed because `OAuth2Code.deserializeCode` throws on the missing expiration. The current main branch is not affected, because rolling updates across minor versions are not supported.",
+    "fix": "Do not offer this change as a rolling patch update, or mark the patch as needing a full restart in the update compatibility metadata.",
+    "context": [
+     [
+      "-",
+      80,
+      null,
+      "                    unwrap(data.getValue()) :"
+     ],
+     [
+      "-",
+      81,
+      null,
+      "                    null;"
+     ],
+     [
+      "+",
+      null,
+      79,
+      "            // Hot Rod's removeWithVersion uses a conditional remove internally; a topology retry can report"
+     ],
+     [
+      "+",
+      null,
+      80,
+      "            // success for another caller's removal. A unique non-null replacement identifies this claim."
+     ],
+     [
+      "+",
+      null,
+      81,
+      "            var tombstone = SingleUseObjectValueEntity.tombstone();"
+     ],
+     [
+      "+",
+      null,
+      82,
+      "            return transaction.getCache().replaceWithVersion(key, tombstone, data.getVersion(),"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": []
+  },
+  "sha": "f5f5a9f0e642f663102bd9f009e4b8e2b3ebd87d",
+  "notes": [],
+  "discussed": "2026-12-11T15:52:03Z",
+  "date": "2026-12-12"
+ },
+ "55948": {
+  "verdict": "approve",
+  "headline": "Sound backport that limits loopback exemptions to IP literals and validates redirects early.",
+  "summary": "The PR backports the fix that stops `localhost` and other DNS names from using the loopback exemption of `SecureRedirectUrisEnforcerExecutor`. It also adds the `AUTHORIZATION_REQUEST_REDIRECT_URI` event, which validates the resolved redirect URI before any error can be redirected to it. The 26.6 adaptations are correct, since `ClientAccessTypeCondition` now votes on the early event and the rejection uses the 26.6 `ErrorPageException` without an authentication session. I found nothing that must change.",
+  "eudi": "Wallets that register `localhost` callbacks behind a policy with permitted domains will be rejected after the upgrade unless `localhost` is a permitted domain, which the upgrade note covers. Wallets that use `127.0.0.1` or `[::1]`, as RFC 8252 section 7.3 recommends, keep working when the loopback options are on.",
+  "good": [
+   "The early event validates the resolved redirect URI from PAR, request objects and default registrations, instead of the raw `redirect_uri` parameter.",
+   "Rejected redirect URIs end on an error page through `ERROR_REDIRECT_ALLOWED`, also when validation only fires on the regular `AUTHORIZATION_REQUEST` event.",
+   "The integration tests cover stored callbacks from before the upgrade, disabled flows, PAR, request objects and executor ordering with `RejectRequestExecutor`."
+  ],
+  "findings": [],
+  "discussion": [
+   {
+    "ref": "r6265104402",
+    "status": "fixed",
+    "point": "The upgrade note should target 26.6.11 instead of an older version.",
+    "answer": "The note is now `changes-26_6_11.adoc` and `changes.adoc` includes it under `Migrating to 26.6.11` at line 4.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55948#pullrequestreview-6265104402",
+    "date": "2026-12-09",
+    "last": 6265104402
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Merged two summary sentences into one because the summary had five sentences and the limit is four.",
+    "Replaced `Faithful` with `Sound` in the headline because the checkout confirms the code is correct but cannot confirm it matches the upstream PR.",
+    "Made the EUDI note more exact because `localhost` still passes when it is a permitted domain and literal loopback addresses pass only with the loopback options on."
+   ]
+  },
+  "sha": "14a6ae19edff850f17c14f12bd2d887ff7131a4e",
+  "notes": [],
+  "discussed": "2026-12-10T08:14:51Z",
+  "date": "2026-12-12"
+ },
+ "55947": {
+  "verdict": "approve",
+  "headline": "Clean backport that limits loopback exceptions to IP literals and blocks error redirects.",
+  "summary": "The PR backports the fix for #54413 to 26.8. The loopback switches of `SecureRedirectUrisEnforcerExecutor` now match only literal IPv4 and IPv6 addresses, so hostnames such as `localhost` go through the permitted domain and scheme rules. A new `AUTHORIZATION_REQUEST_REDIRECT_URI` event validates the resolved redirect URI before Keycloak can send any error redirect to it, and a rejected URI now produces an error page. The built in executors in `services` either switch on the event or ignore this context, and the change is well covered by unit and integration tests.",
+  "eudi": "Wallets with `localhost` callbacks stop working only where the realm sets a permitted domains list that does not match `localhost`, and those wallets should move to `127.0.0.1` or `[::1]` as RFC 8252 section 8.3 recommends. Private use scheme and claimed https callbacks used by mobile EUDI wallets are not affected, and `CredentialClientPolicyExecutor` ignores the new event.",
+  "good": [
+   "The new event validates the effective redirect URI after PAR, request object and default redirect resolution, instead of the raw `redirect_uri` query parameter.",
+   "Rejections carry `ERROR_REDIRECT_ALLOWED=false`, so even the later `AUTHORIZATION_REQUEST` check shows an error page instead of redirecting to the rejected URI.",
+   "Integration tests cover callbacks stored before an upgrade, disabled flows, PAR, request objects and executor ordering with `RejectRequestExecutor`."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "docs/documentation/upgrading/topics/changes/changes-26_8_4.adoc",
+    "line": 11,
+    "title": "The upgrade note leaves out two behaviour changes that admins and SPI authors will hit.",
+    "impact": "After the 26.8.4 patch upgrade, a realm with the loopback switches off and no permitted domains now accepts `https://localhost` callbacks it used to reject, and a custom executor that throws for every event now shows an error page at the new event.",
+    "detail": "Before the change, `InetAddress.getByName` classified `localhost` as loopback, so with both loopback switches off `validate()` threw `ERR_LOOPBACK`. Now `localhost` fails the literal check at `SecureRedirectUrisEnforcerExecutor.java:357`, becomes `NORMAL_URI`, and passes when no permitted domains are set. This matches how any other https hostname is treated, so it is not a security gap. Line 11 of the note says that `localhost` follows the ordinary scheme and permitted domain rules, but it does not spell out that the default configuration now accepts `https://localhost`. Separately, every policy whose conditions match a `ClientModelContext` now also runs its executors at `AUTHORIZATION_REQUEST_REDIRECT_URI`. The PR adapts the built in `RejectRequestExecutor`, and the Javadoc of `ClientPolicyEvent` asks executors to ignore the event, but custom executors upgraded in a patch release will not see that Javadoc.",
+    "fix": "Add a sentence to the 26.8.4 note saying that disabling the loopback switches no longer rejects `localhost` and that admins should use permitted domains for that. Add a sentence saying custom executors receive `AUTHORIZATION_REQUEST_REDIRECT_URI` and should ignore it unless they validate redirect URIs.",
+    "context": [
+     [
+      "+",
+      null,
+      6,
+      ""
+     ],
+     [
+      "+",
+      null,
+      7,
+      "=== Redirect URI loopback exceptions require literal IP addresses"
+     ],
+     [
+      "+",
+      null,
+      8,
+      "// https://github.com/keycloak/keycloak/issues/54413"
+     ],
+     [
+      "+",
+      null,
+      9,
+      ""
+     ],
+     [
+      "+",
+      null,
+      10,
+      "The *Allow IPv4 loopback address* and *Allow IPv6 loopback address* options of the *Secure Redirect URIs Enforcer* client policy executor now apply only to literal IP addresses."
+     ],
+     [
+      "+",
+      null,
+      11,
+      "Hostnames, including `localhost`, are evaluated using the ordinary scheme and permitted-domain rules, regardless of the addresses they resolve to."
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6264983450",
+    "status": "fixed",
+    "point": "The migration guide entry should go to `changes-26_8_4.adoc` because 26.8.3 is already tagged.",
+    "answer": "The entry now lives in `docs/documentation/upgrading/topics/changes/changes-26_8_4.adoc`, and `changes.adoc` includes it under a new Migrating to 26.8.4 section.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55947#pullrequestreview-6264983450",
+    "date": "2026-12-09",
+    "last": 6264983450
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Removed the OAuth 2.1 clause from `eudi`, because `localhost` was already rejected in OAuth 2.1 mode before this PR, and merged it into two sentences to fit the format.",
+    "Cut the summary from five sentences to four by dropping the claim that the change is small, which does not fit a diff of about 1200 lines.",
+    "Corrected the finding detail, because line 11 of the note already says `localhost` follows the ordinary rules and only the new acceptance in the default configuration is left unsaid.",
+    "Removed the claim that no unit test covers `localhost` with the switches off and the request for a new unit case, because `explicitlyAllowedHostnameDoesNotRequireLoopbackSwitches` covers that classification and the rest is an edge case."
+   ]
+  },
+  "sha": "2bda776f8daf9a365f5ea812ff5a3a426235c96a",
+  "notes": [],
+  "discussed": "2026-12-10T08:13:43Z",
+  "date": "2026-12-12"
  }
 }

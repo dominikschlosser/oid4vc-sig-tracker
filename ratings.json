@@ -1644,7 +1644,7 @@
   "specs": [],
   "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
   "why": "",
-  "checked": "2026-12-11T14:49:11Z",
+  "checked": "2026-12-12T06:40:12Z",
   "rules": "7ba2d79152a94c62"
  },
  "55968": {
@@ -1653,7 +1653,7 @@
   "specs": [],
   "note": "A mapper that writes a claim under realm_access makes the access token contain that key twice. EUDI credentials don't carry realm_access, and wallets don't read the access token.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-12T06:40:12Z",
   "rules": "7ba2d79152a94c62"
  },
  "55944": {
@@ -1734,7 +1734,7 @@
   "specs": [],
   "note": "This PR stops two requests from both winning the same single use claim while an Infinispan cluster rebalances. A replay would have to land in that short window of a clustered deployment.",
   "why": "",
-  "checked": "2026-12-11T14:49:11Z",
+  "checked": "2026-12-12T06:40:12Z",
   "rules": "7ba2d79152a94c62"
  },
  "55981": {
@@ -1802,6 +1802,33 @@
   "note": "Any client can get a realm-signed JARM error response without login, and generic resource servers may accept it as a bearer token. It is a general OIDC weakness, and the JWT carries only an error and no user.",
   "why": "",
   "checked": "2026-12-11T14:46:52Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56068": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR removes the deprecated JWS Algorithm enum to make room for ML-DSA, as #56056 asks. EUDI credentials are signed with ECDSA and don't need ML-DSA.",
+  "why": "",
+  "checked": "2026-12-12T06:38:33Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56130": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "After a network partition two Keycloak nodes can each accept the same rotated refresh token once, so reuse detection fails. It needs a stolen refresh token, the optional Revoke Refresh Token setting and a cluster whose caches stay split after the partition.",
+  "why": "",
+  "checked": "2026-12-12T06:38:33Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56142": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR lets bearer tokens from the client credentials grant resolve to their service account again for #56009. It is a general OIDC regression fix without a link to OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-12T06:38:33Z",
   "rules": "7ba2d79152a94c62"
  }
 }
