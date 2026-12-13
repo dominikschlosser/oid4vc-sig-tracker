@@ -5165,30 +5165,138 @@
  },
  "55821": {
   "verdict": "approve",
-  "headline": "The PR adds sound regression tests for ML-DSA roots in the truststore.",
-  "summary": "The PR adds a fixture with three self-signed ML-DSA-44/65/87 roots and tests that `TruststoreBuilder` merges them from PEM and from a saved PKCS12 file. It also tests that `FileTruststoreProviderFactory` classifies them as trusted roots and that `JSSETruststoreConfigurator` builds a trust manager over them. If ML-DSA support broke, `readTruststoreEntry` would either log a warning and skip the certificate on `NoSuchAlgorithmException`, or `CertificateUtils.isSelfSigned` would return false on `InvalidKeyException` and file the root as an intermediate with no warning, and both cases fail the root count assertion. The tests restore system properties, the crypto provider and the truststore singleton, so they do not leak state into other tests.",
-  "eudi": "No OpenID4VCI or OpenID4VP flow changes. The PR only pins that ML-DSA trust anchors in the Keycloak truststore keep loading as trusted roots.",
+  "headline": "Test-only PR that adds sound ML-DSA truststore coverage and is ready to merge.",
+  "summary": "The PR adds three self-signed ML-DSA-44/65/87 root fixtures and tests that load them from PEM and from a PKCS12 round trip. The tests also check that `FileTruststoreProviderFactory` classifies the roots as trusted roots for both the system truststore and the HTTPS truststore. The signature checks now make the tests fail when a certificate cannot be verified, and the HTTPS test is guarded so it only runs when the JDK's SUN provider has ML-DSA. There is no production change, and I found nothing that must change.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. The tests show that Keycloak's truststore can hold and classify post-quantum roots, which matters once ML-DSA trust anchors start to appear.",
   "good": [
-   "The fixture lives outside `truststores/`, so the recursive directory test that counts exactly two certificates keeps passing.",
-   "Asserting `getRootCertificates().size()` equals 3 catches the real failure mode, where `NoSuchAlgorithmException` in `readTruststoreEntry` only logs a warning and skips the certificate.",
-   "The PKCS12 round trip covers a passwordless `.p12` file listed in the truststore paths, and the two factory tests cover reading back the truststore that `setSystemTruststore` generates at startup."
+   "`assertAllCertificatesSelfSigned` goes through `CertificateUtils.isSelfSigned`, so the tests fail if no provider can verify the ML-DSA signature.",
+   "The fixture sits outside `truststores/`, so `testMergedTrustStoreFromDirectory` keeps its expected count of two.",
+   "The HTTPS test uses `Assume` on SUN ML-DSA support and verifies each root with the SUN provider explicitly, which is the JDK check the reviewer asked for."
   ],
-  "findings": [],
-  "discussion": [],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/test/java/org/keycloak/truststore/FileTruststoreProviderFactoryTest.java",
+    "line": 173,
+    "title": "No test validates an ML-DSA signed chain, yet the PR closes #50680.",
+    "impact": "When a JDK with ML-DSA TLS support reaches CI, the handshake test still has to be added, and #50680 will already be closed.",
+    "detail": "The description says it closes #50680. The author's reply in the first review thread says the `JSSETruststoreConfigurator creates working SSLContext with PQC truststore` item from that issue is not covered. The `FileTruststoreProvider` constructor builds the SSL socket factory at `FileTruststoreProvider.java:54`, so `testMlDsaRootCertificatesAreTrustedRoots` does build an `SSLContext` from the ML-DSA truststore. That context is never used to validate a chain, so the working half of that item is unproven. michalvavrik raised the handshake gap and plans a new issue for the SSL context test. According to michalvavrik the handshake only works on JDK 28, which CI does not run yet, so the test cannot be written in this PR.",
+    "fix": "Track the handshake test in the new issue michalvavrik proposed, guarded on JDK support. Or change `Closes #50680` to a plain reference so the issue stays open.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -164,6 +169,36 @@ public class FileTruststoreProviderFactoryTest {"
+     ],
+     [
+      " ",
+      164,
+      169,
+      "        }"
+     ],
+     [
+      " ",
+      165,
+      170,
+      "    }"
+     ],
+     [
+      " ",
+      166,
+      171,
+      ""
+     ],
+     [
+      "+",
+      null,
+      172,
+      "    @Test"
+     ],
+     [
+      "+",
+      null,
+      173,
+      "    public void testMlDsaRootCertificatesAreTrustedRoots() throws Exception {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6225821348",
+    "status": "open",
+    "point": "The main ML-DSA use case is a real TLS handshake, which current JDKs reject, and the tests only use BouncyCastle rather than the JDK's own ML-DSA.",
+    "answer": "The JDK half of the point is now covered by `testMlDsaHttpsTruststoreRootCertificatesAreTrustedRoots`, which runs only when SUN has ML-DSA and verifies each root with SUN. The handshake gap is real but cannot be tested on the JDKs in CI yet. It belongs in the separate issue you suggested, so the item stays tracked after this PR closes #50680.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "michalvavrik"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55821#pullrequestreview-6225821348",
+    "date": "2026-12-07",
+    "last": 6225821348
+   },
+   {
+    "ref": "t4828955127",
+    "status": "fixed",
+    "point": "The SSL socket factory test never checks a signature, so it adds no ML-DSA value.",
+    "answer": "The test is gone from `FileTruststoreProviderFactoryTest`. The trust manager test that Tijl-B proposed in the reply would fit better in the follow-up issue for the SSL context, where it can run against the JDK's own ML-DSA.",
+    "kind": "thread",
+    "where": "services/src/test/java/org/keycloak/truststore/FileTruststoreProviderFactoryTest.java:176",
+    "authors": [
+     "michalvavrik"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55821#discussion_r4828955127",
+    "date": "2026-12-07",
+    "last": 4853962982
+   },
+   {
+    "ref": "t4856886823",
+    "status": "fixed",
+    "point": "The `TruststoreBuilderTest` ML-DSA tests pass without any ML-DSA support.",
+    "answer": "Both tests now call `assertAllCertificatesSelfSigned` at `TruststoreBuilderTest.java:279`. That helper verifies each signature with the certificate's own key through `CertificateUtils.isSelfSigned`, so the tests fail when no provider can verify ML-DSA.",
+    "kind": "thread",
+    "where": "services/src/test/java/org/keycloak/truststore/TruststoreBuilderTest.java:134",
+    "authors": [
+     "michalvavrik"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55821#discussion_r4856886823",
+    "date": "2026-12-09",
+    "last": 4878687347
+   },
+   {
+    "ref": "t4857094301",
+    "status": "fixed",
+    "point": "The root classification test only covers the BouncyCastle path, and a JDK path test should run when the JDK supports ML-DSA.",
+    "answer": "`testMlDsaHttpsTruststoreRootCertificatesAreTrustedRoots` at `FileTruststoreProviderFactoryTest.java:186` is skipped unless SUN has ML-DSA, and it verifies each root with SUN explicitly. The PEM is parsed by `TruststoreBuilder.mergePemFile` with `CertificateFactory.getInstance(\"X509\")`, which names no provider.",
+    "kind": "thread",
+    "where": "services/src/test/java/org/keycloak/truststore/FileTruststoreProviderFactoryTest.java:184",
+    "authors": [
+     "michalvavrik"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55821#discussion_r4857094301",
+    "date": "2026-12-09",
+    "last": 4878706116
+   }
+  ],
   "model": "claude-opus-5-5",
   "effort": "high",
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Reworded the third good point, because the round trip test reads a passwordless PKCS12 file through `mergeFiles` and `loadStore` with the default provider, while the startup path of `setSystemTruststore` with `DUMMY_PASSWORD` and the `BC` provider is covered by the two factory tests.",
-    "Dropped the short third summary sentence and named the root count assertion in the next one, because the draft summary had five sentences and the format allows at most four."
+    "Reworded the fix of the followup finding and the answer to `r6225821348` so that opening the new issue is no longer a condition for merge, because that contradicted the followup severity and the approve verdict.",
+    "Narrowed the title and detail of the followup finding from an untested SSL context to a chain that is never validated, because the `FileTruststoreProvider` constructor at `FileTruststoreProvider.java:54` already builds the SSL context from the ML-DSA truststore inside `factory.init`.",
+    "Moved the followup finding from line 186 to line 173, because `testMlDsaRootCertificatesAreTrustedRoots` is the test that builds the SSL context from the ML-DSA truststore, while the test at 186 builds it from the JRE default truststore.",
+    "Toned down the impact of the followup finding, because the description already points to #50789 and michalvavrik already plans the new issue, so the claim that nothing reminds the team was overstated.",
+    "Reworded the third good point to say what the code shows, the `Assume` guard and the explicit SUN verification at line 197, because which provider the root classification itself uses depends on the JVM provider order."
    ]
   },
-  "sha": "fc2617efeec94a1e281fb140a843fc857b272a3a",
+  "sha": "d869969edce8e8e8f410b047b32d615531eef20f",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-05"
+  "discussed": "2026-12-11T11:46:23Z",
+  "date": "2026-12-13"
  },
  "55767": {
   "verdict": "approve",
@@ -5426,40 +5534,40 @@
  },
  "55913": {
   "verdict": "comment",
-  "headline": "RFC 8252 loopback port fix loosens checks for all clients without an upgrade note.",
-  "summary": "The PR strips the port from registered `http` loopback redirect URIs in the fallback branch of `RedirectUtils.verifyRedirectUri`, so a registered `http://127.0.0.1:33418/` now accepts any port, as RFC 8252 section 7.3 asks. The helper is small and keeps scheme, host, userinfo and path matching intact. The unit tests and the CIMD test cover the main cases and the rejection boundaries. The change applies to every caller of the shared check, so existing clients that pinned a loopback port will accept other ports after upgrade, and that should be stated in the upgrade notes.",
-  "eudi": "Native and desktop wallets or verifier tools that register a loopback redirect URI with a fixed port can now use ephemeral ports, which matches RFC 8252. Nothing changes for `https` redirect URIs used by hosted wallets and issuers.",
+  "headline": "Correct RFC 8252 port relaxation, but existing clients need an upgrade note.",
+  "summary": "The PR strips the port from registered `http` loopback redirect URIs before the existing loopback fallback match, so a request on any port matches, as RFC 8252 section 7.3 asks. `request_uri` validation in the authorization and CIBA parsers moves to a new `verifyRequestUri` that keeps the registered port, because the server fetches that URI. The matching logic is sound for IPv4, `[::1]`, `localhost`, userinfo, trailing wildcards and non loopback hosts, and the unit and CIMD tests cover it well. The one gap is that every existing client with a port in a loopback redirect URI silently accepts more redirect URIs after upgrade, and the PR adds no upgrade note.",
+  "eudi": "Native wallets that use a loopback redirect in the OpenID4VCI authorization code flow can now register a fixed port and still use an ephemeral one. Nothing changes for `https` or claimed `https` redirects, which HAIP deployments normally use.",
   "good": [
-   "The port is stripped only for `http` with a host in `LOOPBACK_INTERFACES`, so `https` and non-loopback registrations keep exact port matching.",
-   "The unit tests cover IPv4, IPv6, `localhost`, path wildcards, other paths, `127.0.0.2`, `https` and a userinfo trick.",
-   "The CIMD test serves a document that registers only `http://localhost:8500/` and shows that ports 8501 and 8502 are accepted while another path is rejected."
+   "`verifyRequestUri` keeps the registered port for the server side `request_uri` fetch in both the authorization and CIBA parsers.",
+   "`withoutLoopbackPorts` only touches the fallback path, so `https`, non loopback hosts and port wildcards behave as before.",
+   "Tests cover the userinfo trick, `127.0.0.2`, wrong paths and the `http://localhost:33418*` form, plus the first and stored CIMD requests."
   ],
   "findings": [
    {
     "severity": "minor",
     "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java",
-    "line": 149,
-    "title": "The wider port matching for all clients has no upgrade note.",
-    "impact": "An admin who registered `http://localhost:8080/cb` on a public client to pin a port finds after upgrade that `http://localhost:<any port>/cb` is accepted, with nothing in the release or upgrade notes.",
-    "detail": "The relaxation sits in the shared `verifyRedirectUri`, so it applies to OIDC `redirect_uri`, `post_logout_redirect_uri`, SAML ACS URLs, action token redirects and the `request.uris` check for `request_uri`, not only to CIMD clients. The PR description says so and leaves the scope to maintainers. A client with Root URL `http://localhost:8080` and a relative redirect such as `/*` is affected as well, because `resolveValidRedirects` turns it into `http://localhost:8080/*` before the port is stripped. Whatever scope is chosen, an existing check gets looser on upgrade, and Keycloak records such changes in the upgrading guide. The Copilot review asked to keep the registered port for `request_uri`. The `request_uri` point is not a separate finding, because a loopback request URI registered without a port already accepted any port on main, and a request object hosted on the loopback of the Keycloak host is not a production setup.",
-    "fix": "Add an entry to `docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc` that says registered `http` loopback redirect URIs now accept any port per RFC 8252 section 7.3. Or narrow the change to CIMD clients if maintainers prefer that.",
+    "line": 161,
+    "title": "Existing clients with a port in a loopback redirect URI accept any port after upgrade, without an upgrade note.",
+    "impact": "A realm with a desktop or CLI client registered as `http://127.0.0.1:33418/` accepts a redirect to any local port after upgrade, and nothing tells the admin who registered the port as a restriction.",
+    "detail": "The relaxation sits in the shared `verifyRedirectUri`, so it applies to every regular client, to `post_logout_redirect_uri` in `LogoutEndpoint` and to the CIMD check in `AbstractClientIdMetadataDocumentExecutor`, not only to CIMD clients. The same method also checks the SAML assertion consumer URL in `SamlService` and the `redirect_uri` of action emails in `UserResource`. All of these are browser redirects or links, and none of these callers makes the server fetch the URI. `resolveValidRedirects` expands relative redirect URIs with the `rootUrl` first, so a client with a `rootUrl` of `http://localhost:3000` and a redirect URI of `/*` gains the any port rule too. RFC 8252 section 7.3 supports the new rule, and the old behaviour already allowed any port for a registered URI without a port, so this is not a security hole. It is still a widening of accepted redirect URIs. The admin guide in `con-basic-settings.adoc` says exact string matching is used for valid redirect URIs and does not mention the loopback rule. The author asked in the issue whether it should stay CIMD only, and the PR records no answer.",
+    "fix": "Add an entry to the upgrading guide that describes the new loopback port rule and tells admins to use `https` or a claimed scheme if they need a fixed port. The newest changes file in the checkout is `docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc`, which already has a comparable entry for loopback redirect URIs. If the maintainers prefer, narrow the rule to CIMD clients instead.",
     "context": [
      [
       " ",
       141,
-      145,
+      157,
       "                        .scheme(originalRedirect.getScheme().toLowerCase(Locale.ROOT))"
      ],
      [
       " ",
       142,
-      146,
+      158,
       "                        .port(80)"
      ],
      [
       " ",
       143,
-      147,
+      159,
       "                        .buildAsString();"
      ],
      [
@@ -5471,61 +5579,14 @@
      [
       "+",
       null,
-      148,
+      160,
       "                // RFC 8252 section 7.3: any port is allowed for a loopback redirect URI, also when the registered one has a port"
      ],
      [
       "+",
       null,
-      149,
-      "                valid = matchesRedirects(withoutLoopbackPorts(resolveValidRedirects), redirectWithDefaultPort, allowWildcards);"
-     ]
-    ]
-   },
-   {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/RedirectUtils.java",
-    "line": 184,
-    "title": "A registered `http://localhost:33418*` still rejects other ports.",
-    "impact": "An admin who registered a loopback URI with a port and a trailing wildcard without a slash still sees a native client on another port rejected, while `http://localhost:33418/*` now accepts it.",
-    "detail": "The Copilot review raised this and the code confirms it. Java parses the authority `localhost:33418*` as a registry name, so `uri.getPort()` is `-1` and `withoutLoopbackPorts` leaves the entry as it is. `checkValidRedirectWildcard` then rewrites it to `http://localhost:33418/*`, and `UriUtils.schemeHostAndPortEqual` rejects the request whose port was dropped. Main rejects this form too, so the PR does not make it worse, and the check fails closed.",
-    "fix": "Strip the port also when the authority ends with `*` after a numeric port, for example by applying the rewrite of `checkValidRedirectWildcard` before the port is removed. Add a case for `http://localhost:33418*` to `testVerifyRedirectUriNativeWithRegisteredPort`.",
-    "context": [
-     [
-      "+",
-      null,
-      179,
-      "    private static Set<String> withoutLoopbackPorts(Set<String> validRedirects) {"
-     ],
-     [
-      "+",
-      null,
-      180,
-      "        Set<String> result = new TreeSet<>(LONGEST_FIRST);"
-     ],
-     [
-      "+",
-      null,
-      181,
-      "        for (String validRedirect : validRedirects) {"
-     ],
-     [
-      "+",
-      null,
-      182,
-      "            URI uri = toUri(validRedirect);"
-     ],
-     [
-      "+",
-      null,
-      183,
-      "            String authority = uri == null ? null : uri.getRawAuthority();"
-     ],
-     [
-      "+",
-      null,
-      184,
-      "            if (uri != null && uri.getPort() != -1 && authority != null"
+      161,
+      "                valid = matchesRedirects(anyLoopbackPort ? withoutLoopbackPorts(resolveValidRedirects) : resolveValidRedirects, redirectWithDefaultPort, allowWildcards);"
      ]
     ]
    }
@@ -5537,15 +5598,17 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Added a followup finding for the registered form `http://localhost:33418*`, because the Copilot review raised it and the code at `withoutLoopbackPorts` and `checkValidRedirectWildcard` confirms that it still rejects other ports.",
-    "Extended the detail of the upgrade note finding with the Root URL case, because `resolveValidRedirects` makes a relative redirect under `http://localhost:8080` subject to the same change.",
-    "Added to the same detail why the `request_uri` point of the Copilot review is not a finding, because that thread has no ref to answer and the point fails the production value check."
+    "Replaced the development setup in the impact of the finding with a desktop or CLI client registered on a fixed loopback port, because the impact has to name a real deployment, and moved the `rootUrl` example into the detail.",
+    "Named `AbstractClientIdMetadataDocumentExecutor` as the place of the CIMD check and added the admin guide sentence on exact matching, because both were verified in the checkout and support the finding.",
+    "Added the SAML and action email callers to the scope of the finding and stated that they only redirect or link the browser, because reading the other callers found no server side fetch besides `request_uri`.",
+    "Named the newest upgrading changes file and its existing loopback entry in the fix, so the author knows where the note goes.",
+    "Reworded the first good point from exact port matching to keeping the registered port, because a `request_uri` registered without a port still matches any loopback port as before."
    ]
   },
-  "sha": "86341bcece7da4045a2cf5f059c19a221fac918e",
+  "sha": "682cc195fa533510f22d5b04247a1df4e3dfbef9",
   "notes": [],
-  "discussed": "2026-12-08T02:51:35Z",
-  "date": "2026-12-08"
+  "discussed": "2026-12-08T17:53:17Z",
+  "date": "2026-12-13"
  },
  "55840": {
   "verdict": "comment",
@@ -6064,59 +6127,53 @@
  },
  "55944": {
   "verdict": "approve",
-  "headline": "Database failures during client authentication now return 500 instead of a credentials error.",
-  "summary": "The PR detects a `SQLException` in the cause chain during client authentication. It then answers `500 server_error`, marks the transaction rollback-only and records a `server_error` event. To make this reachable, `EntityManagerProxy.convert` now keeps the JDBC exception as the cause, the two JWT authenticators rethrow database failures, and the PAR and CIBA endpoints no longer rewrite a 5xx to 401. The change fails closed on every path, leaves the credentials branches as they were, and needs no change before merge.",
-  "eudi": "Clients that authenticate at the token, PAR or CIBA endpoint with a client secret, `private_key_jwt`, `client_secret_jwt` or mTLS now see a retryable 500 during a database failover instead of a final 4xx. Wallets that use attestation-based client authentication are not covered yet, because `AttestationBasedClientAuthenticator` still turns the failure into `400 invalid_client_attestation`.",
+  "headline": "Database failures during client authentication now give a correct `500 server_error`.",
+  "summary": "The PR reports a database failure during client authentication as `500 server_error` with a rollback and a `server_error` event, instead of `400 unauthorized_client`. It keeps the `SQLException` as the cause in `EntityManagerProxy.convert`, rethrows database failures from the JWT, federated and attestation authenticators, and stops PAR and CIBA from rewriting the 500 into a 401. The logic is sound and the class 22 and 23 exclusion keeps input errors as client errors. Nothing must change before merge, and the open points are tests for the rethrow in three authenticators and an upgrading guide note.",
+  "eudi": "Wallets that authenticate with attestation-based client authentication at the PAR or token endpoint now get a retryable 500 during a database failover instead of a final `invalid_client_attestation`. Nothing changes for issuance or presentation semantics.",
   "good": [
-   "Every path fails closed. A database failure in the `jti` replay check or the client lookup still rejects the request, now with a 500 instead of a 400.",
-   "SQLSTATE classes 22 and 23 stay client errors. On drivers that report them this way, an oversized or duplicate value does not turn a bad request into a server error.",
-   "The error event is stored in its own transaction by `EventBuilder.error`, so marking the request transaction rollback-only does not lose it, and a failure to store it cannot replace the response."
+   "`isDatabaseFailure` excludes SQLSTATE classes 22 and 23, so oversized or invalid request data stays a 4xx and cannot be turned into a 500 on common databases.",
+   "Recording the `server_error` event is guarded, so a second database failure cannot replace the response, and error events already use their own transaction.",
+   "PAR and CIBA keep a 5xx from client authentication instead of rewriting it to 401."
   ],
   "findings": [
    {
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java",
-    "line": 136,
-    "title": "Attestation-based and federated JWT client authentication still report a database failure as a client error.",
-    "impact": "An EUDI issuer whose wallets use attestation-based client authentication still answers a final 4xx at the PAR and token endpoint when a client lookup hits the database during a failover.",
-    "detail": "`AttestationBasedClientAuthenticator.authenticateClient` catches every `Exception` at line 136 and turns it into a `400 invalid_client_attestation` challenge. Its client lookup at line 382 calls `getClientByClientId`, which reads the database when the client is not cached. At the PAR endpoint `AbstractParEndpoint.authorizeClient` then rewrites the 400 to `401 invalid_request`. `FederatedJWTClientAuthenticator` has the same catch-all at line 117 and fails with `INVALID_CLIENT_CREDENTIALS`. Its `strategy.lookup` call at line 101 resolves the identity provider and the client through `AlternativeLookupProvider` inside that try block. The PR adds the `ClientAuthUtil.isDatabaseFailure` rethrow only to `JWTClientAuthenticator` and `JWTClientSecretAuthenticator`. Both gaps existed before this PR and the PR does not make them worse.",
-    "fix": "In a later PR, add the same `ClientAuthUtil.isDatabaseFailure` rethrow at the start of both catch blocks.",
+    "line": 137,
+    "title": "The database rethrow in the attestation authenticator has no test.",
+    "impact": "A later refactor of this catch block would silently turn a failover back into a final `400 invalid_client_attestation` for wallets that use attestation-based client authentication.",
+    "detail": "The diff adds no test for `AttestationBasedClientAuthenticator`. The client lookup at line 386 and the trust material lookup through `TrustMaterialResolver` both reach the database, and nothing checks that their failures reach `handleClientAuthException`. `FederatedJWTClientAuthenticatorTest` shows that such a test is small.",
+    "fix": "Add a test like `FederatedJWTClientAuthenticatorTest` that checks that a `ModelException` with a `08006` cause is rethrown, and that a `22001` cause still produces the 400 `invalid_client_attestation` challenge.",
     "context": [
      [
-      " ",
+      "@",
       null,
-      131,
-      "            context.success();"
+      null,
+      "@@ -134,6 +134,10 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic"
      ],
      [
       " ",
-      null,
-      132,
-      ""
-     ],
-     [
-      " ",
-      null,
-      133,
-      "            ClientModel clientModel = context.getClient();"
-     ],
-     [
-      " ",
-      null,
+      134,
       134,
       "            abcaResult.setAttestedClient(clientModel);"
      ],
      [
       " ",
-      null,
+      135,
       135,
       ""
      ],
      [
       " ",
-      null,
+      136,
       136,
       "        } catch (Exception ex) {"
+     ],
+     [
+      "+",
+      null,
+      137,
+      "            if (ClientAuthUtil.isDatabaseFailure(ex)) {"
      ]
     ]
    },
@@ -6124,10 +6181,10 @@
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java",
     "line": 93,
-    "title": "The rethrow of database failures in the JWT authenticators has no test.",
-    "impact": "A later refactoring of the catch block in `JWTClientAuthenticator` or `JWTClientSecretAuthenticator` would silently send `private_key_jwt` clients a 400 again during a failover.",
-    "detail": "`AuthenticationProcessorClientAuthFailureTest` covers `handleClientAuthException` but not the authenticators. The new branch at lines 93 to 96 is the only reason a database failure in the `jti` replay insert or in `getClientByClientId` reaches that handler for JWT client authentication. The same is true for the 5xx pass-through in `AbstractParEndpoint.authorizeClient` and `BackchannelAuthenticationEndpoint.authorizeClient`. The PR description already notes these gaps.",
-    "fix": "Add a unit test that makes the replay store or the client lookup throw a `ModelException` caused by a `SQLException` with SQLSTATE `08006`. Assert that the exception propagates and is not turned into a challenge. A similar check for the PAR and CIBA pass-through can follow.",
+    "title": "The rethrow in the two JWT authenticators has no test.",
+    "impact": "A refactor of these catch blocks would silently send `private_key_jwt` and `client_secret_jwt` clients a final 400 again during a failover.",
+    "detail": "The description says these paths are not covered. The reason given is that existing tests do not exercise them. `FederatedJWTClientAuthenticatorTest` shows that a proxy-based unit test needs no existing harness, so the same pattern would cover `JWTClientAuthenticator` and `JWTClientSecretAuthenticator`.",
+    "fix": "Add unit tests for both authenticators in the style of `FederatedJWTClientAuthenticatorTest`, either in this PR or in a follow-up.",
     "context": [
      [
       "@",
@@ -6160,23 +6217,116 @@
       "            if (ClientAuthUtil.isDatabaseFailure(e)) {"
      ]
     ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/authentication/AuthenticationProcessor.java",
+    "line": 932,
+    "title": "The changed status and event error need a note in the upgrading guide.",
+    "impact": "Operators who alert on `invalid_client_credentials` events or on 4xx rates, and clients that branch on 400, see `server_error` and 500 after the upgrade.",
+    "detail": "A database failure during client authentication used to give `400 unauthorized_client` and the event error `invalid_client_credentials`. It now gives `500 server_error` and the new event error `server_error`. The change is intended, but monitoring rules and event listeners that match on the old values will see different data.",
+    "fix": "Add a short entry to the upgrading guide that names the new status, the OAuth error code and the new event error.",
+    "context": [
+     [
+      "+",
+      null,
+      927,
+      "                event.error(Errors.SERVER_ERROR);"
+     ],
+     [
+      "+",
+      null,
+      928,
+      "            } catch (RuntimeException e) {"
+     ],
+     [
+      "+",
+      null,
+      929,
+      "                // Recording the event needs the database as well, which may still be unavailable. It must not replace the response."
+     ],
+     [
+      "+",
+      null,
+      930,
+      "                logger.warn(\"Failed to record the server error event\", e);"
+     ],
+     [
+      "+",
+      null,
+      931,
+      "            }"
+     ],
+     [
+      "+",
+      null,
+      932,
+      "            return ClientAuthUtil.errorResponse(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), OAuthErrorException.SERVER_ERROR, \"Unexpected error when authenticating client\");"
+     ]
+    ]
    }
   ],
-  "discussion": [],
+  "discussion": [
+   {
+    "ref": "c7589337112",
+    "status": "fixed",
+    "point": "`FederatedJWTClientAuthenticator` turns a database failure during `strategy.lookup` into `INVALID_CLIENT_CREDENTIALS`.",
+    "answer": "This is fixed. `FederatedJWTClientAuthenticator.java:118` now rethrows database failures, and `FederatedJWTClientAuthenticatorTest` covers the rethrow and the class 22 case.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "zephyr45"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55944#issuecomment-7589337112",
+    "date": "2026-12-10",
+    "last": 7589337112
+   },
+   {
+    "ref": "c7594797121",
+    "status": "answered",
+    "point": "The author lists the fixes, asks for any path they missed, leaves event loss on an uncached realm for later, and sees no way to inject a database failure in an integration test.",
+    "answer": "`AuthorizeClientUtil.java:93` still reads the client authentication flow before the handler runs, so PAR and token introspection answer 401 when that read fails. That path and the event loss can both wait for a later PR, because each needs a realm that is not served from the cache. For an endpoint test, `tests/custom-providers` could hold a `ClientAuthenticator` that throws a `ModelException` with a `08006` `SQLException` cause, bound in a custom client flow.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "Chandra324"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55944#issuecomment-7594797121",
+    "date": "2026-12-10",
+    "last": 7594797121
+   },
+   {
+    "ref": "c7594934286",
+    "status": "fixed",
+    "point": "The author now rejects a replay key longer than 255 characters in `validateTokenReuse` instead of relying on the driver's SQLSTATE.",
+    "answer": "This closes the oversized `jti` case for every database, see `AbstractBaseJWTValidator.java:115`. The cap also applies to the Infinispan stores, where it is not needed. That is acceptable, because the longest prefix still leaves about 217 characters and real `jti` values such as UUIDs are far shorter.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "Chandra324"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55944#issuecomment-7594934286",
+    "date": "2026-12-10",
+    "last": 7594934286
+   }
+  ],
   "model": "claude-opus-5-5",
   "effort": "high",
   "check": {
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Added a follow-up finding because `AttestationBasedClientAuthenticator` at line 136 and `FederatedJWTClientAuthenticator` at line 117 have the same catch-all that the PR fixed in the two JWT authenticators, so they still report a database failure as a client error.",
-    "Replaced the second sentence of `eudi` because attestation-based client authentication is the method HAIP wallets use and it is not covered by this PR, while the replay point it held is already in `good`."
+    "Lowered the attestation test finding from minor to followup, because it is the same gap as the JWT authenticator finding and the main behaviour is tested.",
+    "Removed the statement that the author said an attestation test exists, because `Both have unit tests` sits in the flow lookup bullet and `AuthenticationProcessorClientAuthFailureTest` has exactly two flow lookup tests.",
+    "Reworded the attestation finding to say that the diff adds no test for `AttestationBasedClientAuthenticator`, because that is what the diff shows.",
+    "Changed the verdict from comment to approve and updated the headline and summary, because no major or minor finding remains.",
+    "Rewrote the answer to `c7594797121` to drop the request for a claimed attestation test and to name the remaining flow lookup at `AuthorizeClientUtil.java:93`, because the author asked for missed paths."
    ]
   },
-  "sha": "0e504d0822461fea8afc316a695b7e5e06f1951d",
+  "sha": "c0ed394a349aafc996e9c45e9f238c7353fe7587",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-09"
+  "discussed": "2026-12-10T17:41:22Z",
+  "date": "2026-12-13"
  },
  "55990": {
   "verdict": "comment",
@@ -6807,107 +6957,59 @@
   "date": "2026-12-12"
  },
  "56142": {
-  "verdict": "comment",
-  "headline": "Narrow service account fallback is sound but reopens the client recreation gap.",
-  "summary": "The PR lets `lookupUserFromStatelessToken` resolve a stateless token whose `sub` and `preferred_username` both carry the service account username, as long as the user is the service account of the enabled `azp` client. The guard is tight against cross user resolution. A token of this shape is not bound to a user id, so it survives deletion and recreation of the client and authenticates as the new service account. The tests are stubbed unit tests for the happy path and a disabled client, and no test issues a real token of this shape.",
-  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. It only touches bearer, introspection and userinfo resolution of client credentials tokens, which an issuer backend may use for service to service calls.",
+  "verdict": "changes",
+  "headline": "The production fix is sound, but five new rejection tests throw instead of asserting.",
+  "summary": "The PR restores the `preferred_username` fallback in `lookupUserFromStatelessToken` for client-credentials tokens whose `sub` is the service-account username. The fallback only applies when the resolved user is the service account of the enabled `azp` client and both were created before the token's `iat`. The production logic looks correct on the introspection path, which verifies the signature before the lookup. The new unit tests are broken, though: five rejection tests reach the pairwise check with an incomplete client stub and throw a `NullPointerException` instead of returning null.",
+  "eudi": "No direct effect on OpenID4VCI or OpenID4VP flows. It only changes how bearer tokens from client credentials resolve to a service-account user.",
   "good": [
-   "The fallback demands three independent matches: `sub` equals the username, the user is a service account, and its link is the enabled `azp` client.",
-   "The change is small and keeps the existing pairwise path untouched.",
-   "Short circuit order means no extra pairwise mapper work on the new path."
+   "The new fallback is tied to the service-account link of the `azp` client. A token can't reach an arbitrary user through `preferred_username`.",
+   "The created-timestamp check stops an old username-subject token from resolving to the service account of a client that was deleted and recreated."
   ],
   "findings": [
    {
-    "severity": "minor",
-    "file": "services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java",
-    "line": 363,
-    "title": "Username subject tokens stay valid after the client is deleted and recreated.",
-    "impact": "An admin or a Terraform apply deletes and recreates client `fachlogik` to revoke it, and a token issued before that still authenticates as the new service account until it expires.",
-    "detail": "The existing `ServiceAccountAdvancedScenariosTest.tokenInvalidAfterClientRecreated` and its pairwise variant show that the repository guards this property. Both rely on `sub` being derived from the old user id. `ClientManager.removeClient` deletes the old service account user, so `getUserById` and both fallbacks fail after recreation. With a username `sub`, `ClientManager.enableServiceAccount` names the new service account `service-account-` plus the same `clientId`, so `isServiceAccountSubjectMatching` compares the new user against the new client UUID and returns true. Unless the admin sets `notBefore` on the new client it stays 0, and `createTransientSessionForClient` attaches a fresh client session, so `isClientValid` and `isUserValid` in `AuthenticationManager.verifyIdentityToken` also pass. Introspection passes the same way through `verifyClient` and `isUserValid` in `AccessTokenIntrospectionProvider`. Copilot raised the same point in its review.",
-    "fix": "Reject the match when the service account user was created after the token was issued. `JpaUserProvider.addUser` sets `createdTimestamp` in milliseconds from the same clock as `iat`, and `iat` is in whole seconds. Compare in seconds, such as `user.getCreatedTimestamp() != null && token.getIat() != null && user.getCreatedTimestamp() / 1000 > token.getIat()`. A comparison in milliseconds would reject a valid token that was issued in the same second in which the client was created, which is common in automated provisioning. Add a username subject variant of `tokenInvalidAfterClientRecreated`.",
-    "context": [
-     [
-      "+",
-      null,
-      358,
-      "        if (!Objects.equals(token.getSubject(), user.getUsername())"
-     ],
-     [
-      "+",
-      null,
-      359,
-      "                || user.getServiceAccountClientLink() == null"
-     ],
-     [
-      "+",
-      null,
-      360,
-      "                || token.getIssuedFor() == null) {"
-     ],
-     [
-      "+",
-      null,
-      361,
-      "            return false;"
-     ],
-     [
-      "+",
-      null,
-      362,
-      "        }"
-     ],
-     [
-      "+",
-      null,
-      363,
-      "        ClientModel client = realm.getClientByClientId(token.getIssuedFor());"
-     ]
-    ]
-   },
-   {
-    "severity": "minor",
+    "severity": "major",
     "file": "services/src/test/java/org/keycloak/protocol/oidc/TokenManagerTest.java",
-    "line": 80,
-    "title": "No test issues a real username subject token or covers the service account link checks.",
-    "impact": "A later refactor that drops the `getServiceAccountClientLink` comparison would let a username subject token resolve to a user that is not the service account of the `azp` client, and no test would fail.",
-    "detail": "Both new tests use a matching `sub`, a matching username and the same client UUID. The disabled client test pins the `isEnabled()` check only. The subject comparison is covered indirectly, because the default token in `tokenInvalidAfterClientRecreated` carries the old user id as `sub` and would become active again without it. The two link checks, a user with no service account link and a service account of another client, have no test. The fix itself is shown only with `Proxy` stubs. No test configures a client so that `sub` holds the service account username, so the regression from #56009 is not demonstrated end to end. Copilot raised the missing negative cases too.",
-    "fix": "Add a variant of `assertTokenInvalidAfterClientRecreated` in `ServiceAccountAdvancedScenariosTest` for a client whose mapper writes the service account username into `sub`. Its second step then proves the positive case with a real token. Add negative cases for a user with no service account link and for a service account of a different client than `azp`. With an enabled client these cases reach `isPairwiseSubjectMatching`, which passes the client to `ModelToRepresentation.toRepresentation`, so the stubs must support that call or the cases belong in the integration test.",
+    "line": 165,
+    "title": "Five rejection tests fail with a `NullPointerException` instead of checking the rejection.",
+    "impact": "The services unit test run fails in CI. The checks that protect identity isolation, which are the security part of this change, are not verified at all.",
+    "detail": "In the tests for subject mismatch, missing service-account link, link to another client, user recreated and client recreated, `isServiceAccountSubjectMatching` returns false. The code then falls through to `PairwiseSubMapperUtils.isPairwiseSubjectMatching`. The client stub is enabled, so that method calls `ModelToRepresentation.toRepresentation(client, session)`. At `ModelToRepresentation.java:902` it calls `isAlwaysDisplayInConsole()`, which returns a primitive `boolean`. The proxy stub returns null for every method not in its map, so the proxy throws a `NullPointerException` before `assertNull` runs. Of the rejection tests, only the disabled-client test passes, because `isPairwiseSubjectMatching` returns early at `!client.isEnabled()`. The positive test passes too, because it never reaches the pairwise check. The Copilot reviewer raised this on line 167 and it is still open.",
+    "fix": "Make the rejections observable without the pairwise path. The smallest change is to make `isServiceAccountSubjectMatching` package private and assert on its result directly. If the tests keep going through `lookupUserFromStatelessToken`, the client stub needs defaults for every primitive getter, non-null collections and streams, and a session that survives `ModelToRepresentation.toRepresentation`. That is a lot for a proxy stub. The more robust option is the one Copilot asked for in its first thread, which the author did not add. Add a username-subject variant to `ServiceAccountAdvancedScenariosTest` that issues a real client-credentials token with a `sub` mapper set to the username. It should check that introspection succeeds, and that it fails after the client is recreated. That also proves #56009 on a real path. The diff adds no such test, and that class only covers the default subject and the pairwise subject. Then run the tests and confirm they all pass.",
     "context": [
      [
       "+",
       null,
-      75,
-      "                \"getUsername\", \"service-account-fachlogik\","
+      160,
+      "        token.iat(TOKEN_IAT);"
      ],
      [
       "+",
       null,
-      76,
-      "                \"getServiceAccountClientLink\", \"client-uuid\"));"
-     ],
-     [
-      "+",
-      null,
-      77,
-      "        assertSame(serviceAccount, lookupStateless(serviceAccount, \"fachlogik\"));"
-     ],
-     [
-      "+",
-      null,
-      78,
-      "    }"
-     ],
-     [
-      "+",
-      null,
-      79,
+      161,
       ""
      ],
      [
       "+",
       null,
-      80,
-      "    @Test"
+      162,
+      "        return TokenManager.lookupUserFromStatelessToken(session, realm, token);"
+     ],
+     [
+      "+",
+      null,
+      163,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      164,
+      ""
+     ],
+     [
+      "+",
+      null,
+      165,
+      "    private static <T> T stub(Class<T> type, Map<String, Object> values) {"
      ]
     ]
    }
@@ -6919,18 +7021,16 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Corrected the fix of the recreation finding to compare in whole seconds, because `createdTimestamp > iat * 1000` rejects valid tokens issued in the same second in which the service account was created.",
-    "Added to the recreation finding that the pairwise variant of the existing test guards the same property and that introspection passes through `verifyClient` and `isUserValid`, because I verified both in the code.",
-    "Narrowed the test finding to the service account link checks and the missing end to end test, because the existing `tokenInvalidAfterClientRecreated` already fails when the subject comparison is dropped.",
-    "Replaced the sentence about stubs unboxing null primitives with the verified fact that negative cases reach `ModelToRepresentation.toRepresentation` through `isPairwiseSubjectMatching`, because only that call is confirmed in `PairwiseSubMapperUtils`.",
-    "Dropped the Javadoc nit, because the comment says such tokens may carry the username, which is accurate, and the point is wording only.",
-    "Adjusted the last summary sentence to match the narrowed test finding."
+    "Replaced the list of getters in the fix, because `getRealm()` is not needed when the stub's `getClientId()` is null and the list left out the other primitive getters, `getRegisteredNodes()`, `getProtocolMappersStream()` and the `AuthorizationProvider` lookup on the stub session.",
+    "Added the option to test `isServiceAccountSubjectMatching` directly, because a complete proxy fixture for `toRepresentation` is much more work than the draft suggested.",
+    "Narrowed the claim that no test proves #56009 on a real path to what the code shows, which is that the diff adds none and `ServiceAccountAdvancedScenariosTest` has no username-subject variant.",
+    "Clarified in the detail that the positive test also passes, since the draft's wording read as if only the disabled-client test did."
    ]
   },
-  "sha": "79aa58c1156af2644847ad5b91ce6718ffb13353",
+  "sha": "58eb7bdf2fd2cdab276bd06d435db6e78e175e60",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-12"
+  "discussed": "2026-12-12T06:55:09Z",
+  "date": "2026-12-13"
  },
  "56028": {
   "verdict": "approve",
@@ -7138,5 +7238,124 @@
   "notes": [],
   "discussed": "2026-12-10T08:13:43Z",
   "date": "2026-12-12"
+ },
+ "55865": {
+  "verdict": "comment",
+  "headline": "Correct guard against dangling profile references, but the REST behavior change needs an upgrade note.",
+  "summary": "The PR rejects a client profile update that renames or removes a realm profile still used by a realm client policy. A realm update that brings its own policies skips the check, which is safe because `validatePolicies` replaces the stored policies and checks each referenced profile against the new realm profiles plus the global ones. Realm update and import now turn client policy validation errors into `ModelException`, so `RealmAdminResource.updateRealm` and `RealmsAdminResource.importRealm` answer 400 with the message instead of 500. The logic is small and correct, but an upgrade note for REST callers is missing and the `MigrateTo14_0_0` migrator needs a later fix.",
+  "eudi": "No direct OpenID4VC impact. Deployments that enforce wallet or issuer client profiles through client policies can no longer lose enforcement silently through a profile rename.",
+  "good": [
+   "Policies that already pointed at a missing profile before the update do not block it, so realms already in a broken state stay editable after upgrade.",
+   "The realm update exemption depends only on whether the representation carries policies. The admin console realm save spreads the loaded realm into its PUT body, so it sends both `clientProfiles` and `clientPolicies` and keeps working.",
+   "The new tests check the 400 status and the exact message, and they check that profiles and policies stay unchanged after a rejected update."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/DefaultClientPolicyManager.java",
+    "line": 231,
+    "title": "The upgrading guide does not mention that profile updates can now be rejected.",
+    "impact": "An automation pipeline that removes a profile and the policy that uses it, and calls `PUT /client-policies/profiles` before `PUT /client-policies/policies`, starts failing with 400 after the upgrade.",
+    "detail": "Before this PR, `PUT /client-policies/profiles` accepted any valid profile list. Now `validateProfilesUsedByPolicies` rejects it when a realm policy still uses a dropped profile name. The PR description calls this a behavior change and reorders several tests for it. The diff adds no entry under the upgrading changes docs, so operators of automation tools only learn about it from a failed deployment. The description says that updating the policies first and then the profiles works. That holds for a removal. It does not hold for a rename, because `validatePolicies` in `ClientPoliciesUtil` rejects a policy that names a profile which is not stored yet.",
+    "fix": "Add a short note to the upgrading changes for the target release, currently `docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc`. It should say that removing or renaming a client profile used by a client policy is now rejected. For a removal, callers update the policies first. For a rename, callers add the profile under the new name, point the policy to it and then remove the old profile. As an alternative, callers send profiles and policies together in one realm update.",
+    "context": [
+     [
+      " ",
+      217,
+      226,
+      "            if (clientProfiles == null) {"
+     ],
+     [
+      " ",
+      218,
+      227,
+      "                throw new ClientPolicyException(\"Passing null clientProfiles not allowed\");"
+     ],
+     [
+      " ",
+      219,
+      228,
+      "            }"
+     ],
+     [
+      " ",
+      220,
+      229,
+      "            ClientProfilesRepresentation validatedProfilesRep = ClientPoliciesUtil.getValidatedClientProfilesForUpdate(session, realm, clientProfiles,"
+     ],
+     [
+      " ",
+      221,
+      230,
+      "                    ClientPoliciesUtil.getGlobalClientProfiles(session));"
+     ],
+     [
+      "+",
+      null,
+      231,
+      "            if (checkProfilesUsedByPolicies) {"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/DefaultClientPolicyManager.java",
+    "line": 221,
+    "title": "The `MigrateTo14_0_0` migrator now runs the new check on profiles stored in the old format.",
+    "impact": "An operator who upgrades a database with a model version below 14.0.0, where a realm still stores client profiles in the format from before version 14, gets a failed model migration at server start.",
+    "detail": "`MigrateTo14_0_0.migrateRealm` in `model/storage-private` resets the profiles through the public `updateClientProfiles`, which now always calls `validateProfilesUsedByPolicies`. That method parses the stored profiles and policies before the reset. Before this PR the reset overwrote the attribute without reading it. The fixture `migration-realm-13.0.1-client-policies-test.json` shows the old format with a `builtin` field and executors keyed by provider id. `JsonSerialization.mapper` fails on unknown properties, so the parse throws. If the parse succeeded, the check would still reject the reset when a stored policy uses a stored profile. Both cases end in the `ModelException` that the migrator throws. The checkout does not show what a real 13.x database stores, so this is a condition and not a confirmed failure. Realms without the attribute are not affected, because `getClientProfilesRepresentation` returns an empty list for them.",
+    "fix": "Let the migrator reset the two realm attributes without the check, for example by removing `client-policies.profiles` and `client-policies.policies` from the realm directly. Swapping the two calls in the migrator is not enough, because `updateClientPolicies` also parses the stored profiles.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -213,12 +218,19 @@ public class DefaultClientPolicyManager implements ClientPolicyManager {"
+     ],
+     [
+      " ",
+      213,
+      218,
+      ""
+     ],
+     [
+      " ",
+      214,
+      219,
+      "    @Override"
+     ],
+     [
+      " ",
+      215,
+      220,
+      "    public void updateClientProfiles(RealmModel realm, ClientProfilesRepresentation clientProfiles) throws ClientPolicyException {"
+     ],
+     [
+      "+",
+      null,
+      221,
+      "        updateClientProfiles(realm, clientProfiles, true);"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Added a followup finding for `MigrateTo14_0_0`, because the migrator calls the public `updateClientProfiles` and the draft did not look at callers outside the diff.",
+    "Corrected the fix of the upgrade note finding, because updating the policies first only works for a removal and fails for a rename at `validatePolicies`.",
+    "Extended the detail of the upgrade note finding to say that the ordering advice in the PR description does not cover a rename.",
+    "Named `changes-27_0_0.adoc` as the place for the note, because it is the latest upgrading changes file in the checkout and has no entry for this change.",
+    "Changed the last sentence of the summary so that it matches the two final findings."
+   ]
+  },
+  "sha": "66b98dbee5d910009d5d996188048c6d92ff3f64",
+  "notes": [],
+  "discussed": "2026-12-07T15:02:38Z",
+  "date": "2026-12-13"
  }
 }
