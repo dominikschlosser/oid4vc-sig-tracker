@@ -5082,13 +5082,12 @@
  },
  "55811": {
   "verdict": "approve",
-  "headline": "Correct backport that keeps the custom truststore type next to a PEM server certificate.",
-  "summary": "The PR limits the PEM certificate precedence check in `filterOtherStoreType` to key stores, so `trust-store.other.type` is mapped again when `https-certificate-file` is set. This matches `dispatchStoreFile` and `dispatchStoreProperty`, which already apply the check only for `StoreRole.KEY_STORE`, so the type, path and password of a custom truststore are now mapped together. The management trust store mapper also no longer looks at the HTTP certificate option, which it never should have. I found nothing that must change.",
-  "eudi": "There is no direct effect on OpenID4VC flows. Deployments that use a PEM server certificate together with a JCEKS or BCFKS truststore for mTLS client certificate checks start up again.",
+  "headline": "Correct narrow fix that keeps custom truststore types next to a PEM server certificate.",
+  "summary": "This backport to `release/26.8` adds a `StoreRole` argument to `filterOtherStoreType` so the PEM certificate check only suppresses `key-store.other.type`. Before, `trust-store.other.type` was dropped whenever `https-certificate-file` was set, while the truststore path and password were still mapped, so startup failed for types such as JCEKS. The change matches how `dispatchStoreFile` and `dispatchStoreProperty` already gate the PEM check on `StoreRole.KEY_STORE`. It also stops the management truststore mapper from consulting the HTTP certificate option, which was never relevant to it.",
+  "eudi": "There is no direct OpenID4VC impact. EUDI deployments that combine a PEM server certificate with a JCEKS or BCFKS truststore, for example for mTLS client certificates, can now start without converting the truststore.",
   "good": [
-   "The fix reuses the existing `StoreRole` enum and makes `filterOtherStoreType` consistent with the other dispatch helpers.",
-   "New tests cover both the HTTP and the inherited management trust store, while the existing tests still show that PEM wins over a custom key store type.",
-   "The change is small and safe for a release branch backport."
+   "The fix reuses the existing `StoreRole` enum and mirrors the role check in `dispatchStoreFile` and `dispatchStoreProperty`, so the three mapper paths now agree.",
+   "New tests cover the HTTP path and the inherited management path with a PEM key store and a JCEKS truststore, asserting path, password and type together."
   ],
   "findings": [],
   "discussion": [],
@@ -5101,8 +5100,8 @@
   },
   "sha": "30da238a21974f637aeba29fc28f699249557439",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-04"
+  "discussed": "2026-12-07T15:57:25Z",
+  "date": "2026-12-14"
  },
  "55751": {
   "verdict": "approve",
@@ -5300,13 +5299,13 @@
  },
  "55767": {
   "verdict": "approve",
-  "headline": "New tests pin the ID-JAG forced replay check and the shared rejection paths.",
-  "summary": "The PR adds nine integration tests to `IDJWTAuthorizationGrantTest` that sign with the ID-JAG `typ`, so they run through `IDJWTAuthorizationGrantValidator` and not the default validator. The key test checks that a second use of the same assertion is rejected even when the identity provider sets `JWT_AUTHORIZATION_GRANT_ASSERTION_REUSE_ALLOWED`, which matches `IDJWTAuthorizationGrantValidator.validateTokenActive` passing `false` to the base class. `OIDCIdentityProvider.isAssertionReuseAllowed` reads that config key, so the test really reaches the validator with `reusePermitted` set to true. No change leaks into later tests, because `ManagedRealm.updateIdentityProvider` puts the original representation back and the admin update replaces the whole config map, `ManagedUser.updateWithCleanup` resets the user, and `TimeOffsetSupplier.close` resets the time offset after each method.",
-  "eudi": "No effect on EUDI deployments. The change only touches tests for the ID-JAG token grant and no OpenID4VCI, OpenID4VP or credential code.",
+  "headline": "Test only PR that pins the ID-JAG no reuse rule and other rejections correctly.",
+  "summary": "The PR adds nine integration tests to `IDJWTAuthorizationGrantTest` that sign with the `IDENTITY_ASSERTION_JWT_HEADER_TYPE` header type, so `JWTAuthorizationGrantType` picks `IDJWTAuthorizationGrantValidator`. The most useful test is `testReplayTokenRejectedEvenWhenReuseAllowed`, which locks in the forced `reusePermitted = false` in `IDJWTAuthorizationGrantValidator.validateTokenActive`. The expected messages match `JWTAuthorizationGrantType.process`, `AbstractBaseJWTValidator` and, for `Invalid signature`, `OIDCIdentityProvider.validateAuthorizationGrantAssertion`. The shared `AbstractJWTAuthorizationGrantTest` asserts the same strings for the same setups, except for `testIatInTheFuture`, which has no shared counterpart and matches the `iat` check in `AbstractBaseJWTValidator.validateTokenActive`. I found nothing that must change.",
+  "eudi": "This PR does not affect EUDI deployments. Keycloak receives the ID-JAG as an RFC 7523 JWT authorization grant, and that grant plays no part in OpenID4VCI or OpenID4VP flows.",
   "good": [
-   "The replay test covers the one rule that is specific to ID-JAG, and the author reports it fails when the forced `false` is removed.",
-   "The expiry and maximum lifetime tests reuse the timing margins of the existing tests in `AbstractJWTAuthorizationGrantTest`, and the future `iat` test uses 60 seconds against a default clock skew of 0.",
-   "The signature, `alg` `none` and HS256 tests send the ID-JAG `typ` header, so these rejections stay covered on the request shape ID-JAG clients use."
+   "The replay test enables `JWT_AUTHORIZATION_GRANT_ASSERTION_REUSE_ALLOWED` and still expects `Token reuse detected`, so it fails if the ID-JAG override is ever removed.",
+   "The tests that change the IdP or the user use `ManagedRealm.updateIdentityProvider` or `ManagedUser.updateWithCleanup`, which restore the original after the test.",
+   "The signature, `none` and HS256 tests build the JWS with the ID-JAG `typ`, so the ID-JAG branch is really exercised and not the default validator."
   ],
   "findings": [],
   "discussion": [],
@@ -5316,13 +5315,14 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Reworded the last summary sentence, because the draft gave the replaced config map as the reason for all three restores, while the user is reset by `ManagedUser.updateWithCleanup` and the time offset by `TimeOffsetSupplier.close`."
+    "The summary now names `OIDCIdentityProvider.validateAuthorizationGrantAssertion` as the source of `Invalid signature`, because neither `JWTAuthorizationGrantType.process` nor `AbstractBaseJWTValidator` contains that message.",
+    "The summary now says that `testIatInTheFuture` has no counterpart in `AbstractJWTAuthorizationGrantTest`, because the shared class never asserts `Token was issued in the future`."
    ]
   },
   "sha": "30052d00ad1c5c901da5c83b75e728fd95f09b49",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-05"
+  "discussed": "2026-12-09T09:32:01Z",
+  "date": "2026-12-14"
  },
  "55822": {
   "verdict": "approve",
@@ -6126,54 +6126,60 @@
   "date": "2026-12-09"
  },
  "55944": {
-  "verdict": "approve",
-  "headline": "Database failures during client authentication now give a correct `500 server_error`.",
-  "summary": "The PR reports a database failure during client authentication as `500 server_error` with a rollback and a `server_error` event, instead of `400 unauthorized_client`. It keeps the `SQLException` as the cause in `EntityManagerProxy.convert`, rethrows database failures from the JWT, federated and attestation authenticators, and stops PAR and CIBA from rewriting the 500 into a 401. The logic is sound and the class 22 and 23 exclusion keeps input errors as client errors. Nothing must change before merge, and the open points are tests for the rethrow in three authenticators and an upgrading guide note.",
-  "eudi": "Wallets that authenticate with attestation-based client authentication at the PAR or token endpoint now get a retryable 500 during a database failover instead of a final `invalid_client_attestation`. Nothing changes for issuance or presentation semantics.",
+  "verdict": "changes",
+  "headline": "The new token endpoint test never runs its failing authenticator and will fail.",
+  "summary": "The PR reports a database failure during client authentication as `500 server_error` instead of a credentials error. It finds the `SQLException` in the cause chain, keeps the JDBC exception in `EntityManagerProxy.convert`, rethrows it from the JWT, federated and attestation authenticators, and keeps 5xx responses in the PAR and CIBA endpoints. The production code is sound and narrowly scoped, and the exclusion of SQLSTATE classes 22 and 23 keeps request driven data errors as 4xx. The new integration test does not bind its authenticator into the client authentication flow, so it cannot pass as written.",
+  "eudi": "Wallets and issuers that authenticate with `private_key_jwt` or attestation based client authentication get a retryable `500 server_error` during a database failover instead of `invalid_client` or `invalid_client_attestation`. That removes a class of hard failures in wallet token requests and needs no wallet change.",
   "good": [
-   "`isDatabaseFailure` excludes SQLSTATE classes 22 and 23, so oversized or invalid request data stays a 4xx and cannot be turned into a 500 on common databases.",
-   "Recording the `server_error` event is guarded, so a second database failure cannot replace the response, and error events already use their own transaction.",
-   "PAR and CIBA keep a 5xx from client authentication instead of rewriting it to 401."
+   "`ClientAuthUtil.isDatabaseFailure` excludes SQLSTATE classes 22 and 23, so data errors that the database reports in those classes do not turn into a 500.",
+   "A failure to record the `server_error` event cannot replace the response, and the event is written in its own transaction although the request transaction is marked for rollback.",
+   "The replay key length check sits only in `JpaSingleUseObjectProvider`, so Infinispan keeps accepting long keys."
   ],
   "findings": [
    {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java",
-    "line": 137,
-    "title": "The database rethrow in the attestation authenticator has no test.",
-    "impact": "A later refactor of this catch block would silently turn a failover back into a final `400 invalid_client_attestation` for wallets that use attestation-based client authentication.",
-    "detail": "The diff adds no test for `AttestationBasedClientAuthenticator`. The client lookup at line 386 and the trust material lookup through `TrustMaterialResolver` both reach the database, and nothing checks that their failures reach `handleClientAuthException`. `FederatedJWTClientAuthenticatorTest` shows that such a test is small.",
-    "fix": "Add a test like `FederatedJWTClientAuthenticatorTest` that checks that a `ModelException` with a `08006` cause is rethrown, and that a `22001` cause still produces the 400 `invalid_client_attestation` challenge.",
+    "severity": "major",
+    "file": "tests/base/src/test/java/org/keycloak/tests/oauth/ClientAuthDatabaseFailureTest.java",
+    "line": 66,
+    "title": "The test sets the client authenticator type but never adds the authenticator to the client authentication flow.",
+    "impact": "The test fails in CI with `401 invalid_client`, and the endpoint path it is meant to guard stays untested.",
+    "detail": "`ClientAuthenticationFlow.findExecutionsToRun` only runs executions that exist in the realm's client flow. The default `clients` flow holds `client-secret`, `client-jwt`, `client-secret-jwt` and `client-x509` as alternatives. `ClientBuilder.authenticatorType` only sets `clientAuthenticatorType`. So `client-secret` authenticates the client, no factory id matches `testsuite-database-failure` at `ClientAuthenticationFlow.java:91`, and the flow throws `CLIENT_NOT_FOUND`. `DatabaseFailureClientAuthenticator` is never called, and the assertions on 500 and `server_error` fail.",
+    "fix": "Create a client flow with `DatabaseFailureClientAuthenticator.PROVIDER_ID` as a REQUIRED execution and set it as the realm's client authentication flow, as `KcOidcBrokerPrivateKeyJwtClientIdRequiredTest.configureClientIdRequiredJwt` does. The Copilot review raised the same point.",
     "context": [
      [
-      "@",
+      "+",
       null,
-      null,
-      "@@ -134,6 +134,10 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic"
-     ],
-     [
-      " ",
-      134,
-      134,
-      "            abcaResult.setAttestedClient(clientModel);"
-     ],
-     [
-      " ",
-      135,
-      135,
-      ""
-     ],
-     [
-      " ",
-      136,
-      136,
-      "        } catch (Exception ex) {"
+      61,
+      "        public RealmBuilder configure(RealmBuilder realm) {"
      ],
      [
       "+",
       null,
-      137,
-      "            if (ClientAuthUtil.isDatabaseFailure(ex)) {"
+      62,
+      "            return realm.eventsEnabled(true)"
+     ],
+     [
+      "+",
+      null,
+      63,
+      "                    .clients(ClientBuilder.create(CLIENT_ID)"
+     ],
+     [
+      "+",
+      null,
+      64,
+      "                            .secret(\"secret\")"
+     ],
+     [
+      "+",
+      null,
+      65,
+      "                            .directAccessGrantsEnabled()"
+     ],
+     [
+      "+",
+      null,
+      66,
+      "                            .authenticatorType(DatabaseFailureClientAuthenticator.PROVIDER_ID));"
      ]
     ]
    },
@@ -6181,10 +6187,10 @@
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java",
     "line": 93,
-    "title": "The rethrow in the two JWT authenticators has no test.",
-    "impact": "A refactor of these catch blocks would silently send `private_key_jwt` and `client_secret_jwt` clients a final 400 again during a failover.",
-    "detail": "The description says these paths are not covered. The reason given is that existing tests do not exercise them. `FederatedJWTClientAuthenticatorTest` shows that a proxy-based unit test needs no existing harness, so the same pattern would cover `JWTClientAuthenticator` and `JWTClientSecretAuthenticator`.",
-    "fix": "Add unit tests for both authenticators in the style of `FederatedJWTClientAuthenticatorTest`, either in this PR or in a follow-up.",
+    "title": "The rethrow in `JWTClientAuthenticator`, `JWTClientSecretAuthenticator` and `AttestationBasedClientAuthenticator` has no test.",
+    "impact": "A later refactor of these catch blocks could bring back a 400 credentials error for `private_key_jwt` and attestation clients during a database failover without any test failing.",
+    "detail": "Only `FederatedJWTClientAuthenticator` has a unit test for the rethrow. The same four lines are copied into the other three authenticators. `JWTClientAuthenticator` and `AttestationBasedClientAuthenticator` look up the client inside the `try` block, which reads the database when the client is not cached. The description names this gap for the two JWT authenticators.",
+    "fix": "Move the rethrow into one helper such as `ClientAuthUtil.rethrowIfDatabaseFailure` and test it once, or add a unit test per authenticator.",
     "context": [
      [
       "@",
@@ -6217,61 +6223,14 @@
       "            if (ClientAuthUtil.isDatabaseFailure(e)) {"
      ]
     ]
-   },
-   {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/authentication/AuthenticationProcessor.java",
-    "line": 932,
-    "title": "The changed status and event error need a note in the upgrading guide.",
-    "impact": "Operators who alert on `invalid_client_credentials` events or on 4xx rates, and clients that branch on 400, see `server_error` and 500 after the upgrade.",
-    "detail": "A database failure during client authentication used to give `400 unauthorized_client` and the event error `invalid_client_credentials`. It now gives `500 server_error` and the new event error `server_error`. The change is intended, but monitoring rules and event listeners that match on the old values will see different data.",
-    "fix": "Add a short entry to the upgrading guide that names the new status, the OAuth error code and the new event error.",
-    "context": [
-     [
-      "+",
-      null,
-      927,
-      "                event.error(Errors.SERVER_ERROR);"
-     ],
-     [
-      "+",
-      null,
-      928,
-      "            } catch (RuntimeException e) {"
-     ],
-     [
-      "+",
-      null,
-      929,
-      "                // Recording the event needs the database as well, which may still be unavailable. It must not replace the response."
-     ],
-     [
-      "+",
-      null,
-      930,
-      "                logger.warn(\"Failed to record the server error event\", e);"
-     ],
-     [
-      "+",
-      null,
-      931,
-      "            }"
-     ],
-     [
-      "+",
-      null,
-      932,
-      "            return ClientAuthUtil.errorResponse(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), OAuthErrorException.SERVER_ERROR, \"Unexpected error when authenticating client\");"
-     ]
-    ]
    }
   ],
   "discussion": [
    {
     "ref": "c7589337112",
     "status": "fixed",
-    "point": "`FederatedJWTClientAuthenticator` turns a database failure during `strategy.lookup` into `INVALID_CLIENT_CREDENTIALS`.",
-    "answer": "This is fixed. `FederatedJWTClientAuthenticator.java:118` now rethrows database failures, and `FederatedJWTClientAuthenticatorTest` covers the rethrow and the class 22 case.",
+    "point": "`FederatedJWTClientAuthenticator` catches a database failure from `strategy.lookup` and reports it as invalid client credentials.",
+    "answer": "The catch block now rethrows database failures at `FederatedJWTClientAuthenticator.java:118`. `FederatedJWTClientAuthenticatorTest` covers the rethrow and the cases that stay invalid credentials.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6284,8 +6243,8 @@
    {
     "ref": "c7594797121",
     "status": "answered",
-    "point": "The author lists the fixes, asks for any path they missed, leaves event loss on an uncached realm for later, and sees no way to inject a database failure in an integration test.",
-    "answer": "`AuthorizeClientUtil.java:93` still reads the client authentication flow before the handler runs, so PAR and token introspection answer 401 when that read fails. That path and the event loss can both wait for a later PR, because each needs a realm that is not served from the cache. For an endpoint test, `tests/custom-providers` could hold a `ClientAuthenticator` that throws a `ModelException` with a `08006` `SQLException` cause, bound in a custom client flow.",
+    "point": "The author asks how to inject a database failure in `tests/base` and whether another endpoint still rewrites the 500, and says the attestation and flow lookup fixes both have unit tests.",
+    "answer": "A custom authenticator in `tests/custom-providers` works, but only as an execution of the realm's client flow, so bind it through a custom flow as `KcOidcBrokerPrivateKeyJwtClientIdRequiredTest` does. The token, introspection, revocation, device and logout endpoints pass the 500 through unchanged. The diff has no test for `AttestationBasedClientAuthenticator`, although the comment says both fixes have unit tests.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6298,8 +6257,8 @@
    {
     "ref": "c7594934286",
     "status": "fixed",
-    "point": "The author now rejects a replay key longer than 255 characters in `validateTokenReuse` instead of relying on the driver's SQLSTATE.",
-    "answer": "This closes the oversized `jti` case for every database, see `AbstractBaseJWTValidator.java:115`. The cap also applies to the Infinispan stores, where it is not needed. That is acceptable, because the longest prefix still leaves about 217 characters and real `jti` values such as UUIDs are far shorter.",
+    "point": "The replay key length is checked in `validateTokenReuse` for every single use store.",
+    "answer": "A later commit moved the check into `JpaSingleUseObjectProvider.putIfAbsent` at line 105, and the validator maps the `ModelValidationException` to an invalid token. Infinispan no longer gets the 255 character cap.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6308,6 +6267,20 @@
     "url": "https://github.com/keycloak/keycloak/pull/55944#issuecomment-7594934286",
     "date": "2026-12-10",
     "last": 7594934286
+   },
+   {
+    "ref": "c7686416868",
+    "status": "answered",
+    "point": "The endpoint test, the event recording and the 5xx handling in the PAR and CIBA endpoints are listed as still open.",
+    "answer": "PAR and CIBA already keep a 5xx response at `AbstractParEndpoint.java:81` and `BackchannelAuthenticationEndpoint.java:181`. The endpoint test was added afterwards but still needs the flow binding from the first finding. Event recording needs no change in this PR, because `EventBuilder.send` reads the enabled event types from the cached realm in a default deployment and the client gets the 500 even when the event write fails.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "Chandra324"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55944#issuecomment-7686416868",
+    "date": "2026-12-14",
+    "last": 7686416868
    }
   ],
   "model": "claude-opus-5-5",
@@ -6316,17 +6289,19 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Lowered the attestation test finding from minor to followup, because it is the same gap as the JWT authenticator finding and the main behaviour is tested.",
-    "Removed the statement that the author said an attestation test exists, because `Both have unit tests` sits in the flow lookup bullet and `AuthenticationProcessorClientAuthFailureTest` has exactly two flow lookup tests.",
-    "Reworded the attestation finding to say that the diff adds no test for `AttestationBasedClientAuthenticator`, because that is what the diff shows.",
-    "Changed the verdict from comment to approve and updated the headline and summary, because no major or minor finding remains.",
-    "Rewrote the answer to `c7594797121` to drop the request for a claimed attestation test and to name the remaining flow lookup at `AuthorizeClientUtil.java:93`, because the author asked for missed paths."
+    "Dropped the followup about the missing `server_error` event in `AuthorizeClientUtil`, because the realm cache serves `getClientAuthenticationFlow` without a database read, so no everyday event reaches that branch.",
+    "Removed the claim that `private_key_jwt` is the most common method in HAIP deployments from the test followup, because nothing in the code or the PR supports it, and said where two of these authenticators read the database.",
+    "Widened the impact of the test followup to attestation clients, because the untested rethrow also sits in `AttestationBasedClientAuthenticator`.",
+    "Reworded the first good point, because an oversized `jti` can still fail with another SQLSTATE class on some databases, as the description says for Oracle.",
+    "Cut the answer to `c7594797121` to three sentences and added the token, device and logout endpoints, which I also read and which pass the 500 through.",
+    "Rewrote the point of `c7594797121` to name the claim that both fixes have unit tests, because the answer disputes it for the attestation authenticator.",
+    "Extended the point and the answer of `c7686416868` to cover the event recording item that the comment also lists as open, and moved the reply about the event on an uncached realm there."
    ]
   },
-  "sha": "c0ed394a349aafc996e9c45e9f238c7353fe7587",
+  "sha": "830938adad5460c428048c1d9408ba77cdf129d8",
   "notes": [],
-  "discussed": "2026-12-10T17:41:22Z",
-  "date": "2026-12-13"
+  "discussed": "2026-12-14T03:18:44Z",
+  "date": "2026-12-14"
  },
  "55990": {
   "verdict": "comment",
@@ -7357,5 +7332,253 @@
   "notes": [],
   "discussed": "2026-12-07T15:02:38Z",
   "date": "2026-12-13"
+ },
+ "56165": {
+  "verdict": "changes",
+  "headline": "The new expiry check rejects every SPIFFE key because the refresh hint is relative.",
+  "summary": "The PR makes `isExpired` decide the result after a reload attempt in all three lookups of `InfinispanPublicKeyStorageProvider`, so a throttled reload or a document that arrives already expired yields no key. The SAML side of this is correct and well tested. The problem is that `SpiffeBundleEndpointLoader` stores the relative `spiffe_refresh_hint` as if it were an absolute epoch time in milliseconds, so every SPIFFE entry is expired on arrival and SPIFFE client authentication stops working. The loader must convert the hint before this guard can go in.",
+  "eudi": "The change touches the shared public key cache used for SAML metadata and SPIFFE bundles. The description says only those two loaders set an expiration, and the loaders read for this review agree, so OpenID4VCI and OpenID4VP key lookups should keep their current behaviour.",
+  "good": [
+   "The expiry check lives in the cache, which is the only place that knows whether a reload really happened.",
+   "Both new tests reproduce the throttled reload and the expired on arrival cases and fail on main.",
+   "Entries without an expiration keep their `maxCacheTime` refresh, so OIDC JWKS entries are not affected."
+  ],
+  "findings": [
+   {
+    "severity": "major",
+    "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProvider.java",
+    "line": 154,
+    "title": "SPIFFE keys are always treated as expired after this change.",
+    "impact": "A SPIFFE bundle endpoint that sends the optional `spiffe_refresh_hint` makes every JWT SVID client authentication fail after upgrade, and the test identity provider sends `300`.",
+    "detail": "`SpiffeBundleEndpointLoader` at line 27 passes `spiffe_refresh_hint` unchanged as the `PublicKeysWrapper` expiration. The hint is a relative number of seconds, such as `300` in the test identity provider, but `isExpired` reads it as epoch milliseconds, so `currentTime > 0` is always true. Before this PR the post reload lookup ignored `isExpired`, which hid the bug. Now `getPublicKey` at line 154 returns null for every SPIFFE lookup, even right after a successful load. `SpiffeIdentityProvider.verifySignature` passes that null to `ECDSASignatureProvider.verifier` for the ES256 keys of the test identity provider, `SignatureProvider.checkKeyForVerification` throws a `NullPointerException`, and the catch block logs it at debug level and returns false. Every test in `SpiffeClientAuthTest` that expects a successful grant will fail, such as `testKeysCached`, `testWithIssClaim` and `testReuse`. The copilot review raised this as well.",
+    "fix": "In `SpiffeBundleEndpointLoader` convert the hint to an absolute time with `Time.currentTimeMillis() + TimeUnit.SECONDS.toMillis(hint)`, and add a unit test that a freshly loaded SPIFFE entry with a hint returns its key.",
+    "context": [
+     [
+      " ",
+      150,
+      150,
+      "        PublicKeysEntry updatedEntry = reloadKeys(modelKey, entry, currentTime, loader);"
+     ],
+     [
+      " ",
+      151,
+      151,
+      "        entry = updatedEntry == null? entry : updatedEntry;"
+     ],
+     [
+      "-",
+      152,
+      null,
+      "        KeyWrapper publicKey = entry == null? null : entry.getCurrentKeys().getKeyByKidAndAlg(kid, algorithm);"
+     ],
+     [
+      "+",
+      null,
+      152,
+      "        // the expiration is checked again: the reload can have been throttled by minTimeBetweenRequests, leaving"
+     ],
+     [
+      "+",
+      null,
+      153,
+      "        // the expired entry in place, and a reloaded entry can be expired on arrival"
+     ],
+     [
+      "+",
+      null,
+      154,
+      "        KeyWrapper publicKey = isExpired(entry, currentTime)? null : entry.getCurrentKeys().getKeyByKidAndAlg(kid, algorithm);"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProvider.java",
+    "line": 160,
+    "title": "An entry rejected as expired gives no clear log message.",
+    "impact": "When a SAML peer lets `validUntil` lapse in its metadata, the admin only sees a signature or encryption key error and no hint that the metadata expired.",
+    "detail": "`getFirstPublicKey` and `getKeys`, which `SamlMetadataKeyLocator` uses, return null or an empty list for an expired entry without a message that names the expiry. `getPublicKey` logs that the key was not found and lists the kids of the expired entry as available, which points the admin in the wrong direction. On main only the predicate `getFirstPublicKey` returned null, and only while the reload was throttled. `getKeys` and `getPublicKey` returned the stale keys, and a document that was expired on arrival kept working. The PR makes such a peer fail on every lookup, so the missing message matters more now.",
+    "fix": "Log a warning with the model key and the expiration time when an expired entry is rejected after the reload attempt.",
+    "context": [
+     [
+      " ",
+      null,
+      155,
+      "        if (publicKey != null) {"
+     ],
+     [
+      " ",
+      null,
+      156,
+      "            // return a copy of the key to not modify the cached one"
+     ],
+     [
+      " ",
+      null,
+      157,
+      "            return publicKey.cloneKey();"
+     ],
+     [
+      " ",
+      null,
+      158,
+      "        }"
+     ],
+     [
+      " ",
+      null,
+      159,
+      ""
+     ],
+     [
+      " ",
+      null,
+      160,
+      "        List<String> availableKids = entry == null? Collections.emptyList() : entry.getCurrentKeys().getKids();"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The major finding now names the exact failure path, a `NullPointerException` in `SignatureProvider.checkKeyForVerification` that `verifySignature` catches and logs at debug level, because the draft only said the grant fails.",
+    "The major finding now says every successful grant test in `SpiffeClientAuthTest` fails, because the draft named only `testKeysCached`.",
+    "The third good point now says OIDC JWKS entries instead of JWKS based brokers, because a SPIFFE bundle is also a JWKS and the major finding says it breaks.",
+    "The followup finding now says that on main only the predicate `getFirstPublicKey` failed during a throttled reload, because the draft implied all lookups of such a peer already failed on main."
+   ]
+  },
+  "sha": "f874d750c34385c75dd1e9e0c483d8c3dc64cfdf",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-14"
+ },
+ "56164": {
+  "verdict": "comment",
+  "headline": "Fix is sound, but OID4VP transient login now fails for SD-JWT VCs without `iss`.",
+  "summary": "The PR stores the verified upstream identity in the lightweight user and checks it before a transient broker login may reuse or create the browser SSO session. It also adds a single-use key so one browser root can create only one user session. The enforcement in `attachSession`, `setAutheticatedUser` and `finishBrokerAuthentication` closes the reported takeover, and the upgrade costs are documented. One new check is too strict for OID4VP, because it requires an `iss` claim that the rest of the OID4VP verification path does not need.",
+  "eudi": "Wallet login through the OID4VP broker with Do Not Store Users is a typical EUDI privacy setup. After this PR it works only when the issuer puts `iss` in the credential, even when Keycloak already trusts the issuer through `x5c`.",
+  "good": [
+   "The owner is bound from the verified token or assertion before mappers run, so an identity provider mapper cannot change who owns the session.",
+   "Clearing the authenticated user, or assigning a stored one, now also removes the lightweight snapshot, and the request cache is keyed per tab.",
+   "The upgrade note states the cutover cost for existing transient sessions and for providers without an issuer."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/broker/oid4vp/OID4VPIdentityProviderEndpoint.java",
+    "line": 559,
+    "title": "OID4VP transient login fails when the SD-JWT VC has no `iss` claim.",
+    "impact": "A realm with the OID4VP broker and Do Not Store Users gets a server error after a valid presentation from a credential that names its issuer only through `x5c`.",
+    "detail": "`toBrokeredContext` passes `principalClaims.path(OID4VCConstants.CLAIM_NAME_ISSUER).asText(\"\")` to `setTransientUserOwner`, which throws `IdentityBrokerException` for a blank issuer. Nothing earlier in the flow needs `iss`. `verifyPresentation` checks the algorithm, the issuer signature, `exp`, `nbf` and the key binding. `DcqlQuery.CredentialQuery.checkIfSatisfiedBy` requires `vct` and the requested claims. `TrustMaterialSdJwtIssuerResolver` passes `iss` as a nullable hint, and `TrustMaterialIdentityProvider.validateX509Chain` validates the `x5c` chain without it. So a credential without `iss` passes verification and then fails here, only when transient users are on. `IdentityBrokerException` is a `RuntimeException` and `completeAuth` catches only `IllegalStateException` and `IOException`. The request ends as an unhandled server error instead of `loginErrorPage`, and no `IDENTITY_PROVIDER_LOGIN` error event is fired. The verified presentation is already consumed at that point, so the user must start a new wallet round trip. Before this PR the same presentation logged in.",
+    "fix": "When `iss` is absent, skip the explicit owner and let `captureTransientUserOwner` set the fallback owner. The fallback still includes the provider ID and the federated user ID, which is `vct` plus subject, the same key the stored user link uses. The upgrade note of this PR already describes the fallback for providers without an issuer identifier. Also map `IdentityBrokerException` to `loginErrorPage` in `completeAuth`. Add a test that presents a credential without `iss` with transient users enabled.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -554,6 +555,10 @@ public class OID4VPIdentityProviderEndpoint {"
+     ],
+     [
+      " ",
+      554,
+      555,
+      "        String federatedUserId = principalClaims.get(OID4VCConstants.CLAIM_NAME_VCT).asText() + \"#\" + subject;"
+     ],
+     [
+      " ",
+      555,
+      556,
+      ""
+     ],
+     [
+      " ",
+      556,
+      557,
+      "        BrokeredIdentityContext context = new BrokeredIdentityContext(federatedUserId, provider.getConfig());"
+     ],
+     [
+      "+",
+      null,
+      558,
+      "        if (provider.getConfig().isTransientUsers()) {"
+     ],
+     [
+      "+",
+      null,
+      559,
+      "            context.setTransientUserOwner(principalClaims.path(OID4VCConstants.CLAIM_NAME_ISSUER).asText(\"\"),"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "tests/base/src/test/java/org/keycloak/tests/broker/oidc/TransientBrokerSessionBindingTest.java",
+    "line": 44,
+    "title": "The PR adds no browser test for a second upstream account in the same browser.",
+    "impact": "A later change to how OIDC, SAML or OID4VP derive the owner could make all owners equal again, and the takeover from the issue would come back without a failing test.",
+    "detail": "The new tests build lightweight users with hand-written owners such as `first` and `second` and call `attachSession` directly. Existing suites such as `KcOidcBrokerTransientSessionsTest` drive real transient logins, so they cover the success path. A missing owner would fail there, because `attachSession` and `SerializedBrokeredIdentityContext.deserialize` reject a transient user without one. The PR adds no test that checks that two upstream accounts get different owners from `OIDCIdentityProvider`, `SAMLEndpoint` or `OID4VPIdentityProviderEndpoint`. The PR also adds no test for the browser path where user B brokers while the SSO cookie of user A is set.",
+    "fix": "Add one browser test per protocol, or at least for OIDC. User A logs in through a transient broker, then user B logs in through the same broker in the same browser with `prompt=login`, and the test expects `DIFFERENT_USER_AUTHENTICATED`.",
+    "context": [
+     [
+      "+",
+      null,
+      39,
+      ""
+     ],
+     [
+      "+",
+      null,
+      40,
+      "    @InjectRealm(config = BrokerRealm.class)"
+     ],
+     [
+      "+",
+      null,
+      41,
+      "    ManagedRealm managedRealm;"
+     ],
+     [
+      "+",
+      null,
+      42,
+      ""
+     ],
+     [
+      "+",
+      null,
+      43,
+      "    @TestOnServer"
+     ],
+     [
+      "+",
+      null,
+      44,
+      "    public void onlyTheOriginalOwnerCanReuseTheSession(KeycloakSession session) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Replaced the claim that SD-JWT VC makes `iss` optional in the summary and the first finding with the verified fact that the OID4VP verification code accepts a credential without `iss`, because the spec text could not be checked in this review.",
+    "Reworded the error handling in the first finding, because the real effect is an unhandled `RuntimeException` with no login error event after the presentation is already consumed.",
+    "Named what the fallback owner contains in the fix of the first finding, because the fallback uses the federated user ID and not the bare subject.",
+    "Narrowed the second finding to the missing rejection of a second account, because existing transient login suites already cover owner derivation and the `SerializedBrokeredIdentityContext` round trip on the success path."
+   ]
+  },
+  "sha": "71cd844a1fef3f10f0a5f0243102cbb4705b8b9b",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-14"
  }
 }

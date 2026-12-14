@@ -1662,7 +1662,7 @@
   "specs": [],
   "note": "This PR reports a dropped database connection during client authentication as a server error instead of bad client credentials. It is a general storage reliability fix without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-11T14:49:11Z",
+  "checked": "2026-12-14T06:38:59Z",
   "rules": "7ba2d79152a94c62"
  },
  "55974": {
@@ -1680,7 +1680,7 @@
   "specs": [],
   "note": "This issue lets a JWT Authorization Grant identity provider also validate client assertions. Wallets and verifiers in EUDI flows don't use the JWT Authorization Grant.",
   "why": "",
-  "checked": "2026-12-11T14:49:11Z",
+  "checked": "2026-12-14T06:38:59Z",
   "rules": "7ba2d79152a94c62"
  },
  "55988": {
@@ -1829,6 +1829,24 @@
   "note": "This PR lets bearer tokens from the client credentials grant resolve to their service account again for #56009. It is a general OIDC regression fix without a link to OpenID4VC.",
   "why": "",
   "checked": "2026-12-13T06:40:24Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56164": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR binds transient broker sessions to the upstream identity that the identity provider verified. It concerns the optional transient users feature of identity brokering, and a relying party that runs the OID4VP identity provider with persistent accounts is not affected.",
+  "why": "",
+  "checked": "2026-12-14T06:37:47Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56165": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR stops Keycloak from using keys of an expired SAML metadata or SPIFFE bundle cache entry. OIDC JWKS entries keep their behavior, and EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
+  "why": "",
+  "checked": "2026-12-14T06:37:47Z",
   "rules": "7ba2d79152a94c62"
  }
 }
