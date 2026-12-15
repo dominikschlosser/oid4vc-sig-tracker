@@ -1644,7 +1644,7 @@
   "specs": [],
   "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
   "why": "",
-  "checked": "2026-12-12T06:40:12Z",
+  "checked": "2026-12-15T06:40:43Z",
   "rules": "7ba2d79152a94c62"
  },
  "55968": {
@@ -1662,7 +1662,7 @@
   "specs": [],
   "note": "This PR reports a dropped database connection during client authentication as a server error instead of bad client credentials. It is a general storage reliability fix without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-14T06:38:59Z",
+  "checked": "2026-12-15T06:40:43Z",
   "rules": "7ba2d79152a94c62"
  },
  "55974": {
@@ -1837,7 +1837,7 @@
   "specs": [],
   "note": "This PR binds transient broker sessions to the upstream identity that the identity provider verified. It concerns the optional transient users feature of identity brokering, and a relying party that runs the OID4VP identity provider with persistent accounts is not affected.",
   "why": "",
-  "checked": "2026-12-14T06:37:47Z",
+  "checked": "2026-12-15T06:40:43Z",
   "rules": "7ba2d79152a94c62"
  },
  "56165": {
@@ -1847,6 +1847,78 @@
   "note": "This PR stops Keycloak from using keys of an expired SAML metadata or SPIFFE bundle cache entry. OIDC JWKS entries keep their behavior, and EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
   "why": "",
   "checked": "2026-12-14T06:37:47Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56171": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "The downscope executor drops the claims of parameterized scopes in token exchange and the JWT Authorization Grant. EUDI wallets and verifiers use neither grant.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56172": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "An unauthenticated read of the realm metadata adds a persistent RS256 key to a realm that uses only ES256. The default signature algorithm stays ES256, so the realm only publishes an extra key in its JWKS.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56186": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR removes a deprecated audience check from token introspection and the userinfo endpoint. Wallets and verifiers in EUDI flows don't call either endpoint.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56192": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR caps local cache entries, including the keys and CRL caches, at one hour and retries a failed cache invalidation once. It shortens how long a node can keep stale data after a lost cluster message, which is general cluster reliability.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56195": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "The broker callback does not check that it comes from the identity provider the login started with, so a user can switch to another brokered provider. The user still signs in only as the account they authenticated, so a relying party that runs the OID4VP identity provider next to other providers mainly gets misleading audit events.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56198": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "With overlapping client policies a later flow replacement keeps the LoA of an earlier policy, so someone with only the password can skip MFA and get a token with the higher LoA. An attestation provider that requires MFA before issuance could issue to that person.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56199": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "Keycloak caches SAML metadata keys far too long and SPIFFE keys almost not at all. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56204": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "Keycloak keeps caller parameters in opaque custom-scheme redirect URIs and appends its own response parameters after them. No direct impact has been shown, because the receiving app decides which of the conflicting parameters it reads.",
+  "why": "",
+  "checked": "2026-12-15T06:39:28Z",
   "rules": "7ba2d79152a94c62"
  }
 }

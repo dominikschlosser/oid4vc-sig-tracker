@@ -4284,23 +4284,23 @@
  },
  "55280": {
   "verdict": "approve",
-  "headline": "EC and EdDSA key providers now honour a configured `kid`, matching RSA.",
-  "summary": "The PR lets `ecdsa-generated`, `ecdh-generated` and `eddsa-generated` use a `kid` from the component configuration, with the public key thumbprint as fallback. The change is one line in each base class and copies `AbstractRsaKeyProvider` and `JavaKeystoreKeyProvider` exactly. Components without a `kid` entry keep their derived key ID after upgrade. Tests cover a custom `kid` for all three providers, the derived default for ECDSA and EdDSA, and the kept `kid` after an ECDSA curve change.",
-  "eudi": "Issuers can now give their ES256 signing key and their ECDH encryption key a stable, chosen `kid`. The realm JWKS that wallets and verifiers fetch can then keep the same key IDs across environments and realm imports.",
+  "headline": "EC and EdDSA keys now honour a configured `kid`, matching the RSA providers.",
+  "summary": "The PR makes `AbstractEcKeyProvider` and `AbstractEddsaKeyProvider` use the `kid` from the component configuration when it is present and fall back to the derived key ID otherwise. This is the same one line pattern that `AbstractRsaKeyProvider` and `JavaKeystoreKeyProvider` already use, so components without a stored `kid` keep their derived key IDs after the upgrade. The tests cover the default `kid`, a configured `kid` for all three generated providers, and `kid` retention across an ECDSA curve change. I found nothing that must change.",
+  "eudi": "Issuers can give their EC or EdDSA signing key a chosen `kid` that is published in the realm JWKS and in signed JWT headers. Because the configured `kid` survives a curve change, the same `kid` then names a different key, which the description calls deliberate and which matches RSA.",
   "good": [
-   "The new code is the same single fallback line that the RSA and Java keystore providers already use.",
-   "Components without `kid` keep the derived key ID, so the change is backwards compatible.",
-   "The tests check the derived default against `KeyUtils.createKeyId` and pin the behaviour of keeping the key ID on curve change."
+   "The change reuses the existing RSA mechanism instead of adding a second way to set key IDs.",
+   "Keycloak never writes `kid` to EC or EdDSA components, so they keep their derived key IDs unless an admin stored one.",
+   "The tests check the default derivation against `KeyUtils.createKeyId` and add the missing EdDSA test class."
   ],
   "findings": [
    {
     "severity": "followup",
     "file": "services/src/main/java/org/keycloak/keys/AbstractEcKeyProvider.java",
     "line": 66,
-    "title": "A regenerated key keeps the configured `kid`.",
-    "impact": "When an admin changes the curve of a generated EC or EdDSA key that has a custom `kid`, verifiers that cached the realm JWKS by `kid` can reject new signatures until they refetch.",
-    "detail": "`AbstractGeneratedEcKeyProviderFactory.validateConfiguration` and `GeneratedEddsaKeyProviderFactory.validateConfiguration` generate a new key pair when the curve changes, and they leave `kid` in the configuration. The new key is then published under the old `kid`, and for ECDSA that `kid` then names a key with a different algorithm. With a derived key ID the same change yields a new `kid`, and the existing `changeCurve` tests assert exactly that. The comment in `AbstractCredentialSigner.getSigner` already states that key IDs have to be immutable and warns about different keys being exposed under the same ID. The provider configuration gives the admin no hint of this. `StripSecretsUtils.stripComponentConfigMap` removes the undeclared `kid` from the component that the Admin REST API returns, and `RepresentationToModel.updateComponent` skips it on update, so the `kid` can neither be seen nor cleared there. The author calls keeping the `kid` deliberate and points to RSA. `AbstractGeneratedRsaKeyProviderFactory` has the same gap on a key size change, so consistency copies the gap rather than justifying it. The new `customKid` test now pins this behaviour for ECDSA. The PR is no worse than the existing RSA path, so this can wait.",
-    "fix": "In a later PR, decide this once for RSA, EC and EdDSA. Either drop the configured `kid` when the key is regenerated or document that the admin must recreate the component to get a new key ID.",
+    "title": "A configured `kid` is not checked for uniqueness within the realm.",
+    "impact": "An admin who rotates keys by creating a new EC provider with the same `kid`, use and algorithm as the old one publishes two JWKs with one `kid` and breaks verification of tokens signed by the old key.",
+    "detail": "`DefaultKeyManager.getKey` filters by `kid`, use and algorithm and returns the first match by priority, so the higher priority key is always chosen for that `kid`. RFC 7517 section 4.5 says keys in a JWK Set should have distinct `kid` values, and relying parties that look up keys by `kid` pick one arbitrarily. For encryption keys the effect is worse. When two `ecdh-generated` providers share a `kid`, `OID4VCIssuerEndpoint` at line 1258 rejects each encrypted credential request whose JWE header names that `kid` with `Multiple encryption keys found for kid`. Its filter at line 1252 also counts disabled keys. The RSA providers have the same gap today, so this PR does not make it worse for RSA, but it extends it to EC and EdDSA keys.",
+    "fix": "In a later PR, reject a configured `kid` in `validateConfiguration` when another key provider in the realm already uses it, for all asymmetric providers at once.",
     "context": [
      [
       "@",
@@ -4348,17 +4348,14 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Corrected the test coverage sentence in the summary, because the ECDH test only adds the custom `kid` case and not the derived default.",
-    "Narrowed the first good point from all asymmetric providers to the RSA and Java keystore providers, because `GeneratedMlDsaKeyProvider` still always derives the key ID.",
-    "Widened the followup from ECDSA to EC and EdDSA, because `GeneratedEddsaKeyProviderFactory` and the ECDH factory regenerate keys on a curve change in the same way.",
-    "Added to the followup that the component API neither shows nor clears the `kid`, because `StripSecretsUtils.stripComponentConfigMap` and `RepresentationToModel.updateComponent` both drop undeclared keys.",
-    "Replaced the OpenID Connect Core citation in the followup with the comment in `AbstractCredentialSigner.getSigner`, because the spec section could not be read here and the repository comment makes the same point."
+    "I added to the followup's detail that two `ecdh-generated` providers with one `kid` make `OID4VCIssuerEndpoint` reject encrypted credential requests, because the code at lines 1252 to 1260 shows it and it is the EUDI case of the same gap.",
+    "I reworded the second good point, because the code only shows that Keycloak never writes `kid` to EC or EdDSA components, while `RepresentationToModel.toModel` stores a `kid` that an admin sent on create or import."
    ]
   },
-  "sha": "2f52f32e852ead34a97a342588370c231238e89f",
+  "sha": "71651ae07eb3478a5b3cfd3e675f5ffc5fc1846e",
   "notes": [],
   "discussed": "",
-  "date": "2026-11-29"
+  "date": "2026-12-15"
  },
  "55427": {
   "verdict": "approve",
@@ -6382,13 +6379,13 @@
  },
  "55975": {
   "verdict": "approve",
-  "headline": "Linear digest indexing removes the quadratic SD-JWT parse and keeps classification behaviour unchanged.",
-  "summary": "The PR replaces the per-disclosure tree search in `SdJwtVP.of` with one pass over the issuer payload and one pass over each disclosure, both backed by hash lookups. The new code classifies digests exactly as the old code did, with the same self-reference skip and the same parent choice, because `putIfAbsent` over the same `HashMap` iteration order matches the old first-match `break`. A 20000 ghost disclosure test with a timeout guards the complexity fix, and nothing needs to change before merge.",
-  "eudi": "Any verifier that parses wallet SD-JWT VC presentations through `SdJwtVP.of` can no longer be slowed down by a presentation with many unreferenced disclosures. The method returns the same classification for the same input as before, so no caller sees a behaviour change.",
+  "headline": "Linear digest indexing removes the quadratic SD-JWT parse with unchanged classification results.",
+  "summary": "The PR replaces the per-disclosure tree search in `SdJwtVP.of` with one pass over the issuer payload and one pass over each disclosure, then classifies digests with hash lookups. The result matches the old code exactly, because `putIfAbsent` in `collectNestedDigests` keeps the first parent in the same `HashMap` order and still skips the disclosure itself. A new test with 20000 ghost disclosures under a timeout guards the fix, and I see nothing that must change.",
+  "eudi": "`SdJwtVP.of` no longer does quadratic work when a presentation carries many unreferenced disclosures. Valid EUDI PID and attestation presentations parse to the same claims, recursive digests and ghost digests as before.",
   "good": [
-   "The rewrite keeps the old semantics exactly, including the self-reference skip and the first-parent choice for digests that appear in several disclosures.",
-   "The new `testManyGhostDisclosures` test should exceed its timeout with the old nested scan, so it guards the fix.",
-   "The change stays small and limited to one method plus two helpers."
+   "The rewrite keeps the old first-parent selection and self-exclusion, so `getRecursiveDigests` and `getGhostDigests` return the same values.",
+   "`testManyGhostDisclosures` adds 20000 ghost disclosures under a JUnit 4 timeout to guard the complexity fix, as the earlier bot review asked.",
+   "The change is small and local to `SdJwtVP`, with no API or behaviour change for callers."
   ],
   "findings": [],
   "discussion": [],
@@ -6399,10 +6396,10 @@
    "effort": "high",
    "changes": []
   },
-  "sha": "5da5e0b4f5470feed774a93ac807ec3109a2eb53",
+  "sha": "16616967b7b93aa2c9a6f13ecabac7910843549c",
   "notes": [],
   "discussed": "",
-  "date": "2026-12-11"
+  "date": "2026-12-15"
  },
  "55988": {
   "verdict": "comment",
@@ -7459,23 +7456,23 @@
  },
  "56164": {
   "verdict": "comment",
-  "headline": "Fix is sound, but OID4VP transient login now fails for SD-JWT VCs without `iss`.",
-  "summary": "The PR stores the verified upstream identity in the lightweight user and checks it before a transient broker login may reuse or create the browser SSO session. It also adds a single-use key so one browser root can create only one user session. The enforcement in `attachSession`, `setAutheticatedUser` and `finishBrokerAuthentication` closes the reported takeover, and the upgrade costs are documented. One new check is too strict for OID4VP, because it requires an `iss` claim that the rest of the OID4VP verification path does not need.",
-  "eudi": "Wallet login through the OID4VP broker with Do Not Store Users is a typical EUDI privacy setup. After this PR it works only when the issuer puts `iss` in the credential, even when Keycloak already trusts the issuer through `x5c`.",
+  "headline": "Owner binding closes the transient session takeover but breaks OID4VP credentials without `iss`.",
+  "summary": "The PR stores the verified upstream identity (IdP, issuer, subject) in the lightweight user snapshot, and `attachSession` refuses to reuse a browser session unless that owner matches. A one time creation key allows only one user session per fresh browser root. The core fix is sound and well scoped. One regression should be fixed first: the OID4VP broker now requires an `iss` claim that the verifier itself does not require.",
+  "eudi": "With Do Not Store Users enabled, an OID4VP wallet login with an SD-JWT VC that omits `iss` passes `x5c` chain validation and then fails at `complete-auth` with a server error. Credentials that carry `iss` are not affected.",
   "good": [
-   "The owner is bound from the verified token or assertion before mappers run, so an identity provider mapper cannot change who owns the session.",
-   "Clearing the authenticated user, or assigning a stored one, now also removes the lightweight snapshot, and the request cache is keyed per tab.",
-   "The upgrade note states the cutover cost for existing transient sessions and for providers without an issuer."
+   "The owner is set before identity provider mappers run, and `setSessionNote` now rejects the lightweight user note key.",
+   "The lightweight user cache key now includes the tab id, and assigning a stored user clears the old snapshot, so one tab can no longer bring back another tab's transient user.",
+   "The upgrade notes explain that transient sessions created before the upgrade are rejected and that the fallback owner is tied to the IdP configuration."
   ],
   "findings": [
    {
     "severity": "minor",
     "file": "services/src/main/java/org/keycloak/broker/oid4vp/OID4VPIdentityProviderEndpoint.java",
     "line": 559,
-    "title": "OID4VP transient login fails when the SD-JWT VC has no `iss` claim.",
-    "impact": "A realm with the OID4VP broker and Do Not Store Users gets a server error after a valid presentation from a credential that names its issuer only through `x5c`.",
-    "detail": "`toBrokeredContext` passes `principalClaims.path(OID4VCConstants.CLAIM_NAME_ISSUER).asText(\"\")` to `setTransientUserOwner`, which throws `IdentityBrokerException` for a blank issuer. Nothing earlier in the flow needs `iss`. `verifyPresentation` checks the algorithm, the issuer signature, `exp`, `nbf` and the key binding. `DcqlQuery.CredentialQuery.checkIfSatisfiedBy` requires `vct` and the requested claims. `TrustMaterialSdJwtIssuerResolver` passes `iss` as a nullable hint, and `TrustMaterialIdentityProvider.validateX509Chain` validates the `x5c` chain without it. So a credential without `iss` passes verification and then fails here, only when transient users are on. `IdentityBrokerException` is a `RuntimeException` and `completeAuth` catches only `IllegalStateException` and `IOException`. The request ends as an unhandled server error instead of `loginErrorPage`, and no `IDENTITY_PROVIDER_LOGIN` error event is fired. The verified presentation is already consumed at that point, so the user must start a new wallet round trip. Before this PR the same presentation logged in.",
-    "fix": "When `iss` is absent, skip the explicit owner and let `captureTransientUserOwner` set the fallback owner. The fallback still includes the provider ID and the federated user ID, which is `vct` plus subject, the same key the stored user link uses. The upgrade note of this PR already describes the fallback for providers without an issuer identifier. Also map `IdentityBrokerException` to `loginErrorPage` in `completeAuth`. Add a test that presents a credential without `iss` with transient users enabled.",
+    "title": "Transient OID4VP logins fail for SD-JWT VCs without an `iss` claim.",
+    "impact": "A wallet IdP with Do Not Store Users and X.509 trust anchors answers every login whose credential omits `iss` with a server error.",
+    "detail": "`TrustMaterialSdJwtIssuerResolver.resolve` passes a missing `iss` on as a null hint and validates the `x5c` chain against the trust anchors. `DefaultTrustIdentityProvider.resolveX509Trust` does not look at the issuer, and neither `verifyPresentation` nor the DCQL check asks for `iss`, so such a credential verifies. `toBrokeredContext` then passes `asText(\"\")` to `setTransientUserOwner`, which throws `IdentityBrokerException(\"Missing transient user identity\")` for a blank issuer. The catch at line 331 only handles `IllegalStateException` and `IOException`. `IdentityBrokerException` is a `RuntimeException`, so it leaves `completeAuth` and `KeycloakErrorHandler` answers with a 500 instead of the login error page. The `iss` requirement is new in this PR. The same login works when the IdP stores users. The new tests use synthetic owners such as `\"first\"` and never derive an owner from a real OIDC, SAML or OID4VP response, so this case is not covered.",
+    "fix": "Call `setTransientUserOwner` only when `iss` is present, so that the configuration based fallback in `IdentityBrokerService.authenticated` applies. Add a test for a transient OID4VP login with a credential that has no `iss`.",
     "context": [
      [
       "@",
@@ -7514,51 +7511,154 @@
       "            context.setTransientUserOwner(principalClaims.path(OID4VCConstants.CLAIM_NAME_ISSUER).asText(\"\"),"
      ]
     ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The finding's detail now lists the checks that let a credential without `iss` verify, because the draft did not show that `DefaultTrustIdentityProvider.resolveX509Trust` and the DCQL check ignore the issuer.",
+    "The finding's impact and detail and the `eudi` text now say that the failure is a 500 from `KeycloakErrorHandler`, because `IdentityBrokerException` is a `RuntimeException` and the draft only said it is not caught.",
+    "The fix no longer offers to derive the issuer from the `x5c` leaf, because `toBrokeredContext` only sees the stored claims and that option would need extra plumbing.",
+    "The second `eudi` sentence now says that credentials with `iss` are not affected, because that scope was missing and the old sentence repeated the first one."
+   ]
+  },
+  "sha": "74e9b74a526935b706293c27af157d24fa95a6e8",
+  "notes": [],
+  "discussed": "2026-12-14T07:25:21Z",
+  "date": "2026-12-15"
+ },
+ "56206": {
+  "verdict": "approve",
+  "headline": "Public realm metadata no longer creates a fallback RS256 key on anonymous reads.",
+  "summary": "The PR replaces `getActiveRsaKey()` in `PublicRealmResource.realmRep()` with a read of the existing SIG/RS256 keys, so `GET /realms/{realm}` no longer persists a `fallback-RS256` provider in realms without an active RSA key. `DefaultKeyManager.getKeysStream()` walks providers in the same priority order as `getActiveKey()` and only returns enabled keys, so the extra `isActive()` filter picks the same key `getActiveRsaKey()` would have picked whenever one exists. Realms without an active RSA key now get no `public_key` value, which loses nothing in a realm that signs only with ES256 because the fallback key it used to show never signed a token there. I found nothing that has to change before merge.",
+  "eudi": "Issuer realms that follow HAIP and sign only with ES256 no longer gain an unused RS256 key in their JWKS just because someone fetched the realm metadata. Credential issuance and presentation paths are not touched.",
+  "good": [
+   "The fix reuses the same provider ordering and active status check as `DefaultKeyManager.getActiveKey()`, so the published key is unchanged for realms that have one.",
+   "The unit test fails loudly if `getActiveRsaKey` or `getActiveKey` is called, which pins the actual cause of the side effect.",
+   "The change is small and local, and the stale executable bit on the source file is dropped."
+  ],
+  "findings": [],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Narrowed the summary claim that the fallback key never signed tokens to realms that sign only with ES256, because a realm that still signs with RS256 but has no active RS256 key creates the same fallback key on its first token and then publishes it again."
+   ]
+  },
+  "sha": "54e55ce0863bf11b556902313b69b556ed26ac82",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-15"
+ },
+ "56134": {
+  "verdict": "approve",
+  "headline": "Mapper members merge into typed realm and client access, so no duplicate keys remain.",
+  "summary": "The PR adds `@JsonAnyGetter` and `@JsonAnySetter` to `AccessToken.Access`, so `TokenUtil.convertTokenRolesFromOtherClaims` can merge members such as `realm_access.attributes.x` into the typed objects. A raw claim that still cannot be merged is dropped when typed roles exist, so `realm_access` and `resource_access` are each written once. The merge runs at issuance through the always registered `AdminRoleTokenPostProcessor`, which `AccessTokenResponseBuilder.build()` calls before it encodes the token. I found nothing that must change before merge.",
+  "eudi": "There is no direct EUDI impact. The change only touches the Keycloak specific `realm_access` and `resource_access` claims of OAuth access tokens, and OID4VCI credential formats are not affected.",
+  "good": [
+   "The access token no longer has two `realm_access` or `resource_access` members. Before, a parser that keeps the last member lost the roles.",
+   "The typed roles win over a raw claim that cannot be merged, so a mapper value can no longer replace the role data that resource servers read.",
+   "The tests serialize and parse the token again and count the members, which checks the actual bug and not just the objects in memory."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java",
+    "line": 92,
+    "title": "The introspection response still has the same collision between typed roles and a raw `realm_access` claim.",
+    "impact": "A resource server that reads roles from the introspection response loses them when a mapper like `realm_access.attributes.customer_id` is also included in introspection.",
+    "detail": "`introspectionChecks` calls `transformAccessToken` for every introspected token, not only for lightweight access tokens. The introspection mappers run there on a fresh token, and `AccessTokenIntrospectionProvider` never calls `convertTokenRolesFromOtherClaims`. `JsonSerialization.createObjectNode(transformedToken)` writes the typed `realm_access` first and the `@JsonAnyGetter` map `otherClaims` last, and the tree keeps the last value. The roles are then replaced by the raw mapper object. The admin endpoint `generate-example-access-token` in `ClientScopeEvaluateResource` also returns the token from `generateAccessToken()` without `build()`, so its response still carries both members. A JSON client keeps the last one, so the Evaluate tab shows the raw claim without the roles while the issued token is merged. Both problems existed before the PR and are outside the access token fix in #55968.",
+    "fix": "In a later PR, call `TokenUtil.convertTokenRolesFromOtherClaims(transformedToken)` before `createObjectNode` in the introspection path, do the same for the example access token, and add an integration test for the introspection response.",
+    "context": [
+     [
+      " ",
+      null,
+      87,
+      "        this.eventBuilder = eventBuilder;"
+     ],
+     [
+      " ",
+      null,
+      88,
+      ""
+     ],
+     [
+      " ",
+      null,
+      89,
+      "        try {"
+     ],
+     [
+      " ",
+      null,
+      90,
+      "            ObjectNode tokenMetadata;"
+     ],
+     [
+      " ",
+      null,
+      91,
+      "            if (introspectionChecks(tokenStr)) {"
+     ],
+     [
+      " ",
+      null,
+      92,
+      "                tokenMetadata = JsonSerialization.createObjectNode(transformedToken);"
+     ]
+    ]
    },
    {
     "severity": "followup",
-    "file": "tests/base/src/test/java/org/keycloak/tests/broker/oidc/TransientBrokerSessionBindingTest.java",
-    "line": 44,
-    "title": "The PR adds no browser test for a second upstream account in the same browser.",
-    "impact": "A later change to how OIDC, SAML or OID4VP derive the owner could make all owners equal again, and the takeover from the issue would come back without a failing test.",
-    "detail": "The new tests build lightweight users with hand-written owners such as `first` and `second` and call `attachSession` directly. Existing suites such as `KcOidcBrokerTransientSessionsTest` drive real transient logins, so they cover the success path. A missing owner would fail there, because `attachSession` and `SerializedBrokeredIdentityContext.deserialize` reject a transient user without one. The PR adds no test that checks that two upstream accounts get different owners from `OIDCIdentityProvider`, `SAMLEndpoint` or `OID4VPIdentityProviderEndpoint`. The PR also adds no test for the browser path where user B brokers while the SSO cookie of user A is set.",
-    "fix": "Add one browser test per protocol, or at least for OIDC. User A logs in through a transient broker, then user B logs in through the same broker in the same browser with `prompt=login`, and the test expects `DIFFERENT_USER_AUTHENTICATED`.",
+    "file": "core/src/main/java/org/keycloak/util/TokenUtil.java",
+    "line": 265,
+    "title": "The PR adds no integration test for a mapper path below `realm_access` together with a role mapper in an issued token.",
+    "impact": "If someone later moves or skips the call in `AdminRoleTokenPostProcessor`, duplicate members come back in issued tokens and the unit tests in `JsonWebTokenTest` still pass.",
+    "detail": "The unit tests in `JsonWebTokenTest` cover `TokenUtil` directly. The PR adds no test that checks that the token endpoint actually runs the merge for a real mapper with a claim name like `realm_access.attributes.customer_id`. The author already offered such a test.",
+    "fix": "Add a test in `OIDCProtocolMappersTest` that sets a user attribute mapper with that claim name, requests a token and checks the roles and the attribute in the parsed token. `testAddressMappingWithAdditionalMapper` there already turns on `STRICT_DUPLICATE_DETECTION` to catch duplicate members.",
     "context": [
      [
-      "+",
+      " ",
       null,
-      39,
-      ""
+      260,
+      "     * If token contains claims like \"realm_access\" or \"resource_access\" inside the \"otherClaims\" map, then those would be merged with the original fields \"realm_access\""
      ],
      [
-      "+",
+      " ",
       null,
-      40,
-      "    @InjectRealm(config = BrokerRealm.class)"
+      261,
+      "     * and \"resource_access\", which are present directly on the token"
      ],
      [
-      "+",
+      " ",
       null,
-      41,
-      "    ManagedRealm managedRealm;"
+      262,
+      "     *"
      ],
      [
-      "+",
+      " ",
       null,
-      42,
-      ""
+      263,
+      "     * @param token access token"
      ],
      [
-      "+",
+      " ",
       null,
-      43,
-      "    @TestOnServer"
+      264,
+      "     */"
      ],
      [
-      "+",
+      " ",
       null,
-      44,
-      "    public void onlyTheOriginalOwnerCanReuseTheSession(KeycloakSession session) {"
+      265,
+      "    public static void convertTokenRolesFromOtherClaims(AccessToken token) {"
      ]
     ]
    }
@@ -7570,15 +7670,15 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Replaced the claim that SD-JWT VC makes `iss` optional in the summary and the first finding with the verified fact that the OID4VP verification code accepts a credential without `iss`, because the spec text could not be checked in this review.",
-    "Reworded the error handling in the first finding, because the real effect is an unhandled `RuntimeException` with no login error event after the presentation is already consumed.",
-    "Named what the fallback owner contains in the fix of the first finding, because the fallback uses the federated user ID and not the bare subject.",
-    "Narrowed the second finding to the missing rejection of a second account, because existing transient login suites already cover owner derivation and the `SerializedBrokeredIdentityContext` round trip on the success path."
+    "I widened the impact of the introspection finding, because `introspectionChecks` runs `transformAccessToken` for every introspected token and not only for lightweight access tokens.",
+    "I added the admin endpoint `generate-example-access-token` to the same finding, because it returns the token without `build()` and so the Evaluate tab still shows the raw claim without the roles.",
+    "I reworded the title, the impact and the detail of the test finding to say that the PR adds no integration test and that the unit tests would still pass, because the claim that no test exists anywhere could not be checked for the whole repository.",
+    "I pointed the test fix at the existing `STRICT_DUPLICATE_DETECTION` pattern in `OIDCProtocolMappersTest`, because it makes the test cheap to write."
    ]
   },
-  "sha": "71cd844a1fef3f10f0a5f0243102cbb4705b8b9b",
+  "sha": "6adcaa37df22aabfeed0417bb603ee77c1a25c82",
   "notes": [],
   "discussed": "",
-  "date": "2026-12-14"
+  "date": "2026-12-15"
  }
 }
