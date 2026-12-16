@@ -61,7 +61,7 @@
   ],
   "note": "HAIP requires DPoP. A server nonce prevents proofs made in advance.",
   "why": "",
-  "checked": "2026-11-27T15:23:36Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "39260": {
@@ -1599,7 +1599,7 @@
   "specs": [],
   "note": "This PR accepts any port for loopback redirect URIs registered with a port, as RFC 8252 asks for native apps. Wallets on phones don't redirect to loopback addresses, so EUDI flows are not affected.",
   "why": "",
-  "checked": "2026-12-09T06:39:54Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "55309": {
@@ -1644,7 +1644,7 @@
   "specs": [],
   "note": "This PR removes deprecated admin endpoints that generate client keys. Wallets authenticate with wallet attestations and not with registered client keys.",
   "why": "",
-  "checked": "2026-12-15T06:40:43Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "55968": {
@@ -1716,7 +1716,7 @@
   "specs": [],
   "note": "Bearer tokens from the client credentials grant no longer authenticate at a custom realm endpoint in 26.8.2. It is a general OIDC regression without a link to OpenID4VC.",
   "why": "",
-  "checked": "2026-12-10T06:40:45Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "56013": {
@@ -1873,7 +1873,7 @@
   "specs": [],
   "note": "This PR removes a deprecated audience check from token introspection and the userinfo endpoint. Wallets and verifiers in EUDI flows don't call either endpoint.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "56192": {
@@ -1909,7 +1909,7 @@
   "specs": [],
   "note": "Keycloak caches SAML metadata keys far too long and SPIFFE keys almost not at all. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-16T06:38:41Z",
   "rules": "7ba2d79152a94c62"
  },
  "56204": {
@@ -1918,7 +1918,43 @@
   "specs": [],
   "note": "Keycloak keeps caller parameters in opaque custom-scheme redirect URIs and appends its own response parameters after them. No direct impact has been shown, because the receiving app decides which of the conflicting parameters it reads.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-16T06:38:41Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56200": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR fixes how long Keycloak caches the keys of SAML metadata and SPIFFE bundles, as #56199 and #55067 ask. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
+  "why": "",
+  "checked": "2026-12-16T06:37:40Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56225": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR lets Keycloak sign tokens with ML-DSA. EUDI credentials and HAIP use ECDSA and don't need ML-DSA.",
+  "why": "",
+  "checked": "2026-12-16T06:37:40Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56257": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "Partial import stores clients without checking the realm's client policies. Only an admin with manage-realm can use it, and that admin can change the policies anyway.",
+  "why": "",
+  "checked": "2026-12-16T06:37:40Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56259": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This task adds a TLS handshake test for a truststore with ML-DSA roots. EUDI trust chains use ECDSA and don't need ML-DSA.",
+  "why": "",
+  "checked": "2026-12-16T06:37:40Z",
   "rules": "7ba2d79152a94c62"
  }
 }

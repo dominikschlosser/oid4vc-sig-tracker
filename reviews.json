@@ -6123,101 +6123,95 @@
   "date": "2026-12-09"
  },
  "55944": {
-  "verdict": "changes",
-  "headline": "The new token endpoint test never runs its failing authenticator and will fail.",
-  "summary": "The PR reports a database failure during client authentication as `500 server_error` instead of a credentials error. It finds the `SQLException` in the cause chain, keeps the JDBC exception in `EntityManagerProxy.convert`, rethrows it from the JWT, federated and attestation authenticators, and keeps 5xx responses in the PAR and CIBA endpoints. The production code is sound and narrowly scoped, and the exclusion of SQLSTATE classes 22 and 23 keeps request driven data errors as 4xx. The new integration test does not bind its authenticator into the client authentication flow, so it cannot pass as written.",
-  "eudi": "Wallets and issuers that authenticate with `private_key_jwt` or attestation based client authentication get a retryable `500 server_error` during a database failover instead of `invalid_client` or `invalid_client_attestation`. That removes a class of hard failures in wallet token requests and needs no wallet change.",
+  "verdict": "approve",
+  "headline": "Database failures during client authentication now return 500 server_error instead of 4xx.",
+  "summary": "The PR makes a database failure during client authentication show up as a `500 server_error` with a `server_error` event, not as `400 unauthorized_client` with `invalid_client_credentials`. To make that work, `EntityManagerProxy.convert` keeps the `SQLException` as the cause, the JWT, federated and attestation authenticators rethrow database failures, and the PAR and CIBA endpoints pass a 5xx through. I traced the token, PAR, CIBA and introspection paths and found nothing that must change. Unit tests for three of the four rethrows can wait for a follow-up.",
+  "eudi": "Wallets that authenticate at the token or PAR endpoint with attestation-based client authentication now get a retryable 500 during a database failover, not a final `400 invalid_client_attestation`. Replay protection for JWT client assertions is not weakened, because a `jti` that does not fit in the JPA single-use store is rejected and the Infinispan store works as before.",
   "good": [
-   "`ClientAuthUtil.isDatabaseFailure` excludes SQLSTATE classes 22 and 23, so data errors that the database reports in those classes do not turn into a 500.",
-   "A failure to record the `server_error` event cannot replace the response, and the event is written in its own transaction although the request transaction is marked for rollback.",
-   "The replay key length check sits only in `JpaSingleUseObjectProvider`, so Infinispan keeps accepting long keys."
+   "`isDatabaseFailure` leaves SQLSTATE classes 22 and 23 as client errors, so a value from the request that the database rejects, such as a `22001` value that is too long, stays a 4xx.",
+   "The key length check sits in `JpaSingleUseObjectProvider.putIfAbsent` and fails closed in `validateTokenReuse`. It does not abort the PostgreSQL transaction, and other stores are not affected.",
+   "The new `ClientAuthDatabaseFailureTest` runs the full token endpoint and checks the status, the error code and the `LOGIN_ERROR` event."
   ],
   "findings": [
    {
-    "severity": "major",
-    "file": "tests/base/src/test/java/org/keycloak/tests/oauth/ClientAuthDatabaseFailureTest.java",
-    "line": 66,
-    "title": "The test sets the client authenticator type but never adds the authenticator to the client authentication flow.",
-    "impact": "The test fails in CI with `401 invalid_client`, and the endpoint path it is meant to guard stays untested.",
-    "detail": "`ClientAuthenticationFlow.findExecutionsToRun` only runs executions that exist in the realm's client flow. The default `clients` flow holds `client-secret`, `client-jwt`, `client-secret-jwt` and `client-x509` as alternatives. `ClientBuilder.authenticatorType` only sets `clientAuthenticatorType`. So `client-secret` authenticates the client, no factory id matches `testsuite-database-failure` at `ClientAuthenticationFlow.java:91`, and the flow throws `CLIENT_NOT_FOUND`. `DatabaseFailureClientAuthenticator` is never called, and the assertions on 500 and `server_error` fail.",
-    "fix": "Create a client flow with `DatabaseFailureClientAuthenticator.PROVIDER_ID` as a REQUIRED execution and set it as the realm's client authentication flow, as `KcOidcBrokerPrivateKeyJwtClientIdRequiredTest.configureClientIdRequiredJwt` does. The Copilot review raised the same point.",
-    "context": [
-     [
-      "+",
-      null,
-      61,
-      "        public RealmBuilder configure(RealmBuilder realm) {"
-     ],
-     [
-      "+",
-      null,
-      62,
-      "            return realm.eventsEnabled(true)"
-     ],
-     [
-      "+",
-      null,
-      63,
-      "                    .clients(ClientBuilder.create(CLIENT_ID)"
-     ],
-     [
-      "+",
-      null,
-      64,
-      "                            .secret(\"secret\")"
-     ],
-     [
-      "+",
-      null,
-      65,
-      "                            .directAccessGrantsEnabled()"
-     ],
-     [
-      "+",
-      null,
-      66,
-      "                            .authenticatorType(DatabaseFailureClientAuthenticator.PROVIDER_ID));"
-     ]
-    ]
-   },
-   {
     "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/JWTClientAuthenticator.java",
-    "line": 93,
-    "title": "The rethrow in `JWTClientAuthenticator`, `JWTClientSecretAuthenticator` and `AttestationBasedClientAuthenticator` has no test.",
-    "impact": "A later refactor of these catch blocks could bring back a 400 credentials error for `private_key_jwt` and attestation clients during a database failover without any test failing.",
-    "detail": "Only `FederatedJWTClientAuthenticator` has a unit test for the rethrow. The same four lines are copied into the other three authenticators. `JWTClientAuthenticator` and `AttestationBasedClientAuthenticator` look up the client inside the `try` block, which reads the database when the client is not cached. The description names this gap for the two JWT authenticators.",
-    "fix": "Move the rethrow into one helper such as `ClientAuthUtil.rethrowIfDatabaseFailure` and test it once, or add a unit test per authenticator.",
+    "file": "services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java",
+    "line": 137,
+    "title": "The database failure rethrow in three of the four authenticators has no test.",
+    "impact": "The rethrows work at this commit, but a later refactor of one of these catch blocks could bring back the final `400` during a database failover without a failing test.",
+    "detail": "The same four lines are copied into `JWTClientAuthenticator`, `JWTClientSecretAuthenticator`, `AttestationBasedClientAuthenticator` and `FederatedJWTClientAuthenticator`. Only the federated one has a unit test (`FederatedJWTClientAuthenticatorTest`). A comment on the PR says the attestation change has unit tests, but the diff has no test for `AttestationBasedClientAuthenticator`. The integration test uses its own authenticator, which throws directly, so it does not cover these catch blocks.",
+    "fix": "Move the check into one helper such as `ClientAuthUtil.rethrowIfDatabaseFailure(Exception)`. Add one unit test per authenticator in which the client lookup throws a `ModelException` caused by an `08006` `SQLException`.",
     "context": [
      [
       "@",
       null,
       null,
-      "@@ -90,6 +90,10 @@ public class JWTClientAuthenticator extends AbstractClientAuthenticator {"
+      "@@ -134,6 +134,10 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic"
      ],
      [
       " ",
-      90,
-      90,
+      134,
+      134,
+      "            abcaResult.setAttestedClient(clientModel);"
+     ],
+     [
+      " ",
+      135,
+      135,
       ""
      ],
      [
       " ",
-      91,
-      91,
-      "            context.success();"
-     ],
-     [
-      " ",
-      92,
-      92,
-      "        } catch (Exception e) {"
+      136,
+      136,
+      "        } catch (Exception ex) {"
      ],
      [
       "+",
       null,
-      93,
-      "            if (ClientAuthUtil.isDatabaseFailure(e)) {"
+      137,
+      "            if (ClientAuthUtil.isDatabaseFailure(ex)) {"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "server-spi-private/src/main/java/org/keycloak/events/Errors.java",
+    "line": 32,
+    "title": "The change in status code and event error is not in the upgrading notes.",
+    "impact": "An operator who alerts on `invalid_client_credentials` events, or on 4xx rates at the token endpoint, sees those signals move to `server_error` and 5xx after the upgrade.",
+    "detail": "The description asks whether a note is wanted. Clients and dashboards that saw `400 unauthorized_client` for this case now see `500 server_error`, and the event error changes to the new `server_error` constant.",
+    "fix": "Add a short entry to the upgrading guide that names the new status code and the new event error.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -29,6 +29,7 @@ public interface Errors {"
+     ],
+     [
+      " ",
+      29,
+      29,
+      "    String CLIENT_NOT_FOUND = \"client_not_found\";"
+     ],
+     [
+      " ",
+      30,
+      30,
+      "    String CLIENT_DISABLED = \"client_disabled\";"
+     ],
+     [
+      " ",
+      31,
+      31,
+      "    String INVALID_CLIENT_CREDENTIALS = \"invalid_client_credentials\";"
+     ],
+     [
+      "+",
+      null,
+      32,
+      "    String SERVER_ERROR = \"server_error\";"
      ]
     ]
    }
@@ -6226,8 +6220,8 @@
    {
     "ref": "c7589337112",
     "status": "fixed",
-    "point": "`FederatedJWTClientAuthenticator` catches a database failure from `strategy.lookup` and reports it as invalid client credentials.",
-    "answer": "The catch block now rethrows database failures at `FederatedJWTClientAuthenticator.java:118`. `FederatedJWTClientAuthenticatorTest` covers the rethrow and the cases that stay invalid credentials.",
+    "point": "`FederatedJWTClientAuthenticator` turned a database failure in `strategy.lookup` into `INVALID_CLIENT_CREDENTIALS`.",
+    "answer": "Fixed. The catch block at `FederatedJWTClientAuthenticator.java:118` now rethrows database failures, and `FederatedJWTClientAuthenticatorTest` covers the rethrow and the class 22 case.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6240,8 +6234,8 @@
    {
     "ref": "c7594797121",
     "status": "answered",
-    "point": "The author asks how to inject a database failure in `tests/base` and whether another endpoint still rewrites the 500, and says the attestation and flow lookup fixes both have unit tests.",
-    "answer": "A custom authenticator in `tests/custom-providers` works, but only as an execution of the realm's client flow, so bind it through a custom flow as `KcOidcBrokerPrivateKeyJwtClientIdRequiredTest` does. The token, introspection, revocation, device and logout endpoints pass the 500 through unchanged. The diff has no test for `AttestationBasedClientAuthenticator`, although the comment says both fixes have unit tests.",
+    "point": "The author asked whether any path that rewrites the 500 to a 401 was missed, and left the event on an uncached realm and the endpoint test open.",
+    "answer": "The token, introspection, revocation, logout, device, CIBA and PAR endpoints all pass the 500 through, and I found no reachable path that still rewrites it. The endpoint test now exists as `ClientAuthDatabaseFailureTest`, and the event in a fresh session can wait. The diff has no unit test for the `AttestationBasedClientAuthenticator` rethrow, although this comment says it has one.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6254,8 +6248,8 @@
    {
     "ref": "c7594934286",
     "status": "fixed",
-    "point": "The replay key length is checked in `validateTokenReuse` for every single use store.",
-    "answer": "A later commit moved the check into `JpaSingleUseObjectProvider.putIfAbsent` at line 105, and the validator maps the `ModelValidationException` to an invalid token. Infinispan no longer gets the 255 character cap.",
+    "point": "The 255 character `jti` cap in `validateTokenReuse` applied to every single-use provider, not only JPA.",
+    "answer": "A later commit superseded this. The check is now only in `JpaSingleUseObjectProvider.putIfAbsent` at line 105. `validateTokenReuse` maps the `ModelValidationException` to an invalid token, so Infinispan keeps accepting long keys.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6268,8 +6262,8 @@
    {
     "ref": "c7686416868",
     "status": "answered",
-    "point": "The endpoint test, the event recording and the 5xx handling in the PAR and CIBA endpoints are listed as still open.",
-    "answer": "PAR and CIBA already keep a 5xx response at `AbstractParEndpoint.java:81` and `BackchannelAuthenticationEndpoint.java:181`. The endpoint test was added afterwards but still needs the flow binding from the first finding. Event recording needs no change in this PR, because `EventBuilder.send` reads the enabled event types from the cached realm in a default deployment and the client gets the 500 even when the event write fails.",
+    "point": "The author listed the endpoint test, event recording and 5xx handling in PAR and CIBA as still open.",
+    "answer": "The endpoint test is now in `tests/base/.../ClientAuthDatabaseFailureTest.java`, and PAR and CIBA rethrow 5xx responses at `AbstractParEndpoint.java:81` and `BackchannelAuthenticationEndpoint.java:181`. Event recording is not complete, because the catch at `AuthorizeClientUtil.java:54` records no event and `handleClientAuthException` loses the event when the realm is not cached. The event gap can wait, because both places log the failure and the client still gets the 500.",
     "kind": "comment",
     "where": "",
     "authors": [
@@ -6286,19 +6280,17 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Dropped the followup about the missing `server_error` event in `AuthorizeClientUtil`, because the realm cache serves `getClientAuthenticationFlow` without a database read, so no everyday event reaches that branch.",
-    "Removed the claim that `private_key_jwt` is the most common method in HAIP deployments from the test followup, because nothing in the code or the PR supports it, and said where two of these authenticators read the database.",
-    "Widened the impact of the test followup to attestation clients, because the untested rethrow also sits in `AttestationBasedClientAuthenticator`.",
-    "Reworded the first good point, because an oversized `jti` can still fail with another SQLSTATE class on some databases, as the description says for Oracle.",
-    "Cut the answer to `c7594797121` to three sentences and added the token, device and logout endpoints, which I also read and which pass the 500 through.",
-    "Rewrote the point of `c7594797121` to name the claim that both fixes have unit tests, because the answer disputes it for the attestation authenticator.",
-    "Extended the point and the answer of `c7686416868` to cover the event recording item that the comment also lists as open, and moved the reply about the event on an uncached realm there."
+    "Dropped the followup on `ClientRegistrationAuth.java:409`, because `authenticatePublicClient` only runs for `requireView(client, true)`, and the only registered provider, the OIDC one, uses the one argument `requireView` at `AbstractClientRegistrationProvider.java:159`, so I found no request that reaches it.",
+    "Removed the client registration clause from the last summary sentence, so that the summary matches the remaining findings.",
+    "Rewrote the `c7594797121` answer, because it pointed the author at the client registration path as a missed case, and it now lists the endpoints I confirmed pass the 500 through.",
+    "Rewrote the second `eudi` sentence, because only the JPA single-use store rejects an oversized `jti`, the Infinispan store still accepts it, and the attestation authenticator has no `jti` check.",
+    "Changed `c7686416868` from `fixed` to `answered` and said that event recording is not complete, because the catch at `AuthorizeClientUtil.java:54` records no event and the draft answered that item with a different fact."
    ]
   },
-  "sha": "830938adad5460c428048c1d9408ba77cdf129d8",
+  "sha": "841cd2447f411e3238f703ea4074aaad9da840af",
   "notes": [],
   "discussed": "2026-12-14T03:18:44Z",
-  "date": "2026-12-14"
+  "date": "2026-12-16"
  },
  "55990": {
   "verdict": "comment",
@@ -7559,106 +7551,243 @@
  },
  "56134": {
   "verdict": "approve",
-  "headline": "Mapper members merge into typed realm and client access, so no duplicate keys remain.",
-  "summary": "The PR adds `@JsonAnyGetter` and `@JsonAnySetter` to `AccessToken.Access`, so `TokenUtil.convertTokenRolesFromOtherClaims` can merge members such as `realm_access.attributes.x` into the typed objects. A raw claim that still cannot be merged is dropped when typed roles exist, so `realm_access` and `resource_access` are each written once. The merge runs at issuance through the always registered `AdminRoleTokenPostProcessor`, which `AccessTokenResponseBuilder.build()` calls before it encodes the token. I found nothing that must change before merge.",
-  "eudi": "There is no direct EUDI impact. The change only touches the Keycloak specific `realm_access` and `resource_access` claims of OAuth access tokens, and OID4VCI credential formats are not affected.",
+  "headline": "The PR merges mapper members into typed access objects to avoid duplicate token members.",
+  "summary": "The PR lets `AccessToken.Access` keep members other than `roles` and `verify_caller`, and `TokenUtil.convertTokenRolesFromOtherClaims` now merges a mapper written `realm_access` or `resource_access.<client>` object into the typed roles. A claim that still cannot be converted is dropped when typed roles exist, so the access token never carries `realm_access` or `resource_access` twice. Before this change such tokens broke the unique claim name rule of RFC 7519 Section 4, and the description reports that Keycloak could not parse them again. The logic is careful, the earlier review points are addressed, and the unit tests cover merge, serialization and round trip parsing.",
+  "eudi": "No OpenID4VCI, OpenID4VP or credential code is touched. Wallet and issuer flows that use Keycloak access tokens only gain tokens with unique claim names.",
   "good": [
-   "The access token no longer has two `realm_access` or `resource_access` members. Before, a parser that keeps the last member lost the roles.",
-   "The typed roles win over a raw claim that cannot be merged, so a mapper value can no longer replace the role data that resource servers read.",
-   "The tests serialize and parse the token again and count the members, which checks the actual bug and not just the objects in memory."
+   "Using `@JsonAnyGetter` and `@JsonAnySetter` on `Access` follows the existing `JsonWebToken.otherClaims` pattern and makes Keycloak tolerant of extra members when it parses its own tokens.",
+   "`mergeAccess` no longer throws when the typed access has no roles, and it keeps `verify_caller` from the mapper claim when the token has none.",
+   "The tests count the serialized `realm_access` and `resource_access` members and parse the JSON back, which checks the actual bug and not only the in memory state."
   ],
   "findings": [
    {
     "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java",
-    "line": 92,
-    "title": "The introspection response still has the same collision between typed roles and a raw `realm_access` claim.",
-    "impact": "A resource server that reads roles from the introspection response loses them when a mapper like `realm_access.attributes.customer_id` is also included in introspection.",
-    "detail": "`introspectionChecks` calls `transformAccessToken` for every introspected token, not only for lightweight access tokens. The introspection mappers run there on a fresh token, and `AccessTokenIntrospectionProvider` never calls `convertTokenRolesFromOtherClaims`. `JsonSerialization.createObjectNode(transformedToken)` writes the typed `realm_access` first and the `@JsonAnyGetter` map `otherClaims` last, and the tree keeps the last value. The roles are then replaced by the raw mapper object. The admin endpoint `generate-example-access-token` in `ClientScopeEvaluateResource` also returns the token from `generateAccessToken()` without `build()`, so its response still carries both members. A JSON client keeps the last one, so the Evaluate tab shows the raw claim without the roles while the issued token is merged. Both problems existed before the PR and are outside the access token fix in #55968.",
-    "fix": "In a later PR, call `TokenUtil.convertTokenRolesFromOtherClaims(transformedToken)` before `createObjectNode` in the introspection path, do the same for the example access token, and add an integration test for the introspection response.",
+    "file": "core/src/main/java/org/keycloak/util/TokenUtil.java",
+    "line": 331,
+    "title": "Unconvertible mapper claims now disappear whenever the token has any client roles, and no upgrade note says so.",
+    "impact": "A realm that uses the #52087 setup, a user attribute mapper writing a JSON string under `resource_access.<client>`, and that also has the default `account` client roles in its tokens loses that claim after the upgrade with only a WARN line in the server log.",
+    "detail": "The description says the roles take precedence and the claim is kept only when there are no roles under the same name. For `resource_access` that means any client role at all, and the default `account` roles put typed `resource_access` into most tokens. The choice is sound, because the previous output carried the member twice. Still, resource servers that read the raw value will see it vanish, and the only signal is the warning.",
+    "fix": "Add a short entry to the upgrading notes that names the dropped cases and the log message.",
     "context": [
      [
-      " ",
+      "+",
       null,
-      87,
-      "        this.eventBuilder = eventBuilder;"
+      326,
+      "    // Avoid serializing \"resource_access\" twice: the client roles take precedence over a claim that cannot be merged"
      ],
      [
-      " ",
+      "+",
       null,
-      88,
-      ""
+      327,
+      "    private static void removeUnconvertibleResourceAccess(AccessToken token) {"
      ],
      [
-      " ",
+      "+",
       null,
-      89,
-      "        try {"
+      328,
+      "        if (token.getResourceAccess().isEmpty()) {"
      ],
      [
-      " ",
+      "+",
       null,
-      90,
-      "            ObjectNode tokenMetadata;"
+      329,
+      "            token.setResourceAccess(null);"
      ],
      [
-      " ",
+      "+",
       null,
-      91,
-      "            if (introspectionChecks(tokenStr)) {"
+      330,
+      "        } else {"
      ],
      [
-      " ",
+      "+",
       null,
-      92,
-      "                tokenMetadata = JsonSerialization.createObjectNode(transformedToken);"
+      331,
+      "            logger.warnf(\"Claim resource_access in the access token of user %s cannot be merged with the client roles. Removing it\", token.getPreferredUsername());"
      ]
     ]
    },
    {
     "severity": "followup",
-    "file": "core/src/main/java/org/keycloak/util/TokenUtil.java",
-    "line": 265,
-    "title": "The PR adds no integration test for a mapper path below `realm_access` together with a role mapper in an issued token.",
-    "impact": "If someone later moves or skips the call in `AdminRoleTokenPostProcessor`, duplicate members come back in issued tokens and the unit tests in `JsonWebTokenTest` still pass.",
-    "detail": "The unit tests in `JsonWebTokenTest` cover `TokenUtil` directly. The PR adds no test that checks that the token endpoint actually runs the merge for a real mapper with a claim name like `realm_access.attributes.customer_id`. The author already offered such a test.",
-    "fix": "Add a test in `OIDCProtocolMappersTest` that sets a user attribute mapper with that claim name, requests a token and checks the roles and the attribute in the parsed token. `testAddressMappingWithAdditionalMapper` there already turns on `STRICT_DUPLICATE_DETECTION` to catch duplicate members.",
+    "file": "core/src/test/java/org/keycloak/jose/JsonWebTokenTest.java",
+    "line": 177,
+    "title": "No integration test issues a real token with a `realm_access.*` mapper next to role mappers.",
+    "impact": "The unit tests build tokens by hand, so nothing shows that a token issued with a `realm_access.*` mapper, the #55968 case, now has one `realm_access` member and passes introspection.",
+    "detail": "The unit tests call `TokenUtil.convertTokenRolesFromOtherClaims` on hand built tokens. During token issuance the merge runs in `AdminRoleTokenPostProcessor.process`, which `TokenManager.AccessTokenResponseBuilder.build()` invokes before it encodes the token. Issue #55968 was an end to end failure where Keycloak could not parse its own access token. `AccessTokenIntrospectionProvider.transformAccessToken` runs the mappers again on a fresh token and does not call the merge, which was already so before this PR. The author offered an `OIDCProtocolMappersTest` case in the description.",
+    "fix": "Add a test that configures a hardcoded claim or user attribute mapper with claim name `realm_access.attributes.customer_id`, obtains a token, checks one `realm_access` member with both `roles` and `attributes` in the raw JWT payload, and checks that introspection reports the token as active. Let the test also look at `realm_access` in the introspection response, because that path does not run the merge.",
+    "context": [
+     [
+      "-",
+      173,
+      null,
+      "        Assert.assertNotNull(at.getOtherClaims().get(REALM_ACCESS));"
+     ],
+     [
+      "+",
+      null,
+      173,
+      "        // Removed, as it would otherwise be serialized as a second \"realm_access\" member"
+     ],
+     [
+      "+",
+      null,
+      174,
+      "        Assert.assertNull(at.getOtherClaims().get(REALM_ACCESS));"
+     ],
+     [
+      "+",
+      null,
+      175,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      176,
+      ""
+     ],
+     [
+      "+",
+      null,
+      177,
+      "    @Test"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "core/src/test/java/org/keycloak/jose/JsonWebTokenTest.java",
+    "line": 415,
+    "title": "The test comment still says the claim is kept while the assertion now expects it removed.",
+    "impact": "A reader of the #52087 regression test gets the opposite of the actual behaviour.",
+    "detail": "The comment ends with `nothing lost, claim kept`, but line 427 now asserts that `RESOURCE_ACCESS` is gone from the other claims.",
+    "fix": "Change the comment to say the raw claim is removed because the client roles take precedence.",
     "context": [
      [
       " ",
       null,
-      260,
-      "     * If token contains claims like \"realm_access\" or \"resource_access\" inside the \"otherClaims\" map, then those would be merged with the original fields \"realm_access\""
+      410,
+      "        TokenUtil.convertTokenRolesFromOtherClaims(at);"
      ],
      [
       " ",
       null,
-      261,
-      "     * and \"resource_access\", which are present directly on the token"
+      411,
+      "        Assert.assertEquals(1, at.getResourceAccess().size());"
      ],
      [
       " ",
       null,
-      262,
-      "     *"
+      412,
+      "        Assert.assertEquals(role1Set, at.getResourceAccess().get(\"client1\").getRoles());"
      ],
      [
       " ",
       null,
-      263,
-      "     * @param token access token"
+      413,
+      "        Assert.assertNull(at.getOtherClaims().get(RESOURCE_ACCESS));"
      ],
      [
       " ",
       null,
-      264,
-      "     */"
+      414,
+      ""
      ],
      [
       " ",
       null,
-      265,
-      "    public static void convertTokenRolesFromOtherClaims(AccessToken token) {"
+      415,
+      "        // Unconvertible entry with an existing typed resourceAccess -> nothing lost, claim kept"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "c7728297675",
+    "status": "fixed",
+    "point": "The author reports that an opaque `resource_access` sibling now survives when no client roles are involved on either side.",
+    "answer": "Confirmed. `TokenUtil.java:307` resets the merge when nothing converted carries roles and the typed `resource_access` is empty, so the raw map is kept and `removeUnconvertibleResourceAccess` clears the empty typed map. `testResourceAccessMergeWithNonRolesClaimNextToUnconvertibleClaim` covers both the kept and the merged case.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "zealbala"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56134#issuecomment-7728297675",
+    "date": "2026-12-15",
+    "last": 7728297675
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "The detail of the integration test followup now names the real path of the merge, `AdminRoleTokenPostProcessor.process` inside `AccessTokenResponseBuilder.build()`, because that is where token issuance calls it and the unit tests do not go through it.",
+    "The fix of the integration test followup no longer promises a merged introspection result, because `AccessTokenIntrospectionProvider.transformAccessToken` runs the mappers again and never calls the merge."
+   ]
+  },
+  "sha": "fe0398f95ae479beb23f9fc09e76992a6bae7362",
+  "notes": [],
+  "discussed": "2026-12-15T08:27:41Z",
+  "date": "2026-12-16"
+ },
+ "56200": {
+  "verdict": "approve",
+  "headline": "Cached SAML and SPIFFE keys now expire correctly and expired keys are rejected.",
+  "summary": "The PR stops the public key cache from returning keys whose SAML metadata `validUntil` or `cacheDuration` has passed. It also converts the SPIFFE `spiffe_refresh_hint` from relative seconds to an absolute timestamp and sets the Infinispan lifespan to the remaining validity, with the minimum reload interval as a floor. The three lookups now check expiry against the current time after a reload, with millisecond precision, and the new unit tests cover the throttled, exact deadline, lifespan and expired on arrival cases. I found nothing that must change before merge.",
+  "eudi": "The PR changes no OpenID4VCI or OpenID4VP code. It touches the key cache for SAML metadata and SPIFFE bundles, and loaders that set no expiration keep their `maxCacheTime` behaviour.",
+  "good": [
+   "The cache lifespan keeps the entry for at least `minTimeBetweenRequests`, so eviction no longer discards `lastRequestTime` and bypasses the reload throttle.",
+   "`isExpired` uses one clock source and a `>=` comparison in milliseconds, and it is rechecked after every reload path.",
+   "`testCacheLifespanIsTheRemainingValidity` reads the real Infinispan lifespan, so it would fail on the old absolute timestamp bug."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProvider.java",
+    "line": 220,
+    "title": "Keys rejected as expired are dropped without a log line that says why.",
+    "impact": "After the backport, a SAML IdP or client whose metadata URL serves a stale `validUntil` stops working, and the admin only sees a signature error.",
+    "detail": "Before this PR, `getKeys` returned an entry whose validity had passed, both when the reload was throttled and when the reloaded metadata was still stale. `getFirstPublicKey` did the same for a freshly reloaded entry. Stale metadata therefore kept working for the redirect binding, which reads all keys through `SamlMetadataKeyLocator.iterator()`. Now `SamlMetadataKeyLocator` gets an empty list or null, and the login fails with a signature verification error such as `Invalid query param signature`. Neither `getKeys` nor `getFirstPublicKey` logs that the entry was rejected as expired. In `getPublicKey`, which SPIFFE uses and SAML does not, the warning at line 161 lists the rejected kid as available. Rejecting expired metadata is the goal of #55067 and is correct, but it is a visible behaviour change in a patch release. The admin guide still describes `validUntil` and `cacheDuration` only as the maximum cache time.",
+    "fix": "Log a warning with the model key and the expiration time when an entry is rejected as expired. Add a release note for the backport that expired SAML metadata is no longer accepted, and say so in the `Use metadata descriptor URL` text of the admin guide.",
+    "context": [
+     [
+      " ",
+      214,
+      216,
+      "        }"
+     ],
+     [
+      " ",
+      215,
+      217,
+      ""
+     ],
+     [
+      "-",
+      216,
+      null,
+      "        return entry == null"
+     ],
+     [
+      "+",
+      null,
+      218,
+      "        // an expired entry is not used: the reload can have been throttled by minTimeBetweenRequests, and a"
+     ],
+     [
+      "+",
+      null,
+      219,
+      "        // reloaded entry can be expired on arrival"
+     ],
+     [
+      "+",
+      null,
+      220,
+      "        return isExpired(entry)"
      ]
     ]
    }
@@ -7670,15 +7799,275 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "I widened the impact of the introspection finding, because `introspectionChecks` runs `transformAccessToken` for every introspected token and not only for lightweight access tokens.",
-    "I added the admin endpoint `generate-example-access-token` to the same finding, because it returns the token without `build()` and so the Evaluate tab still shows the raw claim without the roles.",
-    "I reworded the title, the impact and the detail of the test finding to say that the PR adds no integration test and that the unit tests would still pass, because the claim that no test exists anywhere could not be checked for the whole repository.",
-    "I pointed the test fix at the existing `STRICT_DUPLICATE_DETECTION` pattern in `OIDCProtocolMappersTest`, because it makes the test cheap to write."
+    "Moved the finding from line 189 to line 220 and reworded the detail around `getKeys`, because the old `getFirstPublicKey` already returned null when the reload was throttled, so the regression rests on the `getKeys` path.",
+    "Scoped the remark about the warning at line 161 to `getPublicKey` callers such as SPIFFE, because `SamlMetadataKeyLocator` never calls `getPublicKey` and a SAML admin never sees that warning.",
+    "Extended the impact to SAML clients, because `createKeyLocatorForClient` uses the same locator for clients with a metadata descriptor URL.",
+    "Added the admin guide to the fix, because `saml.adoc` line 97 describes `validUntil` and `cacheDuration` only as the maximum cache time."
    ]
   },
-  "sha": "6adcaa37df22aabfeed0417bb603ee77c1a25c82",
+  "sha": "20771b8b621e8f4739199b29bc40c3b3b1e28f1c",
   "notes": [],
-  "discussed": "",
-  "date": "2026-12-15"
+  "discussed": "2026-12-15T15:14:06Z",
+  "date": "2026-12-16"
+ },
+ "56186": {
+  "verdict": "approve",
+  "headline": "Removes the deprecated introspection audience and lightweight UserInfo bypasses.",
+  "summary": "The PR removes the deprecated per-client and server-wide options that skipped the audience check at access-token introspection and allowed lightweight access tokens at UserInfo. `AccessTokenIntrospectionProvider.verifyAudience` now only accepts a client in `aud`, and `UserInfoEndpoint` always rejects lightweight tokens. Tests that relied on the bypass now use audience mappers or assert the rejection, and the upgrade notes explain the migration path. The change only tightens checks and I found nothing that must change.",
+  "eudi": "The PR touches no OpenID4VCI or OpenID4VP code. Only a deployment that had enabled the removed introspection option must now add the introspecting service to the token audience.",
+  "good": [
+   "The upgrade notes name both removed options, the leftover attribute and SPI option behaviour, and the concrete replacements.",
+   "`StandardTokenExchangeV1Test` now asserts both the rejection for `client-exchanger` and the active result for `target`, so the session regression stays covered.",
+   "The admin console reset lists in `AdvancedTab.tsx` never named the two attributes, so removing the switches leaves no dangling form fields."
+  ],
+  "findings": [
+   {
+    "severity": "nit",
+    "file": "docs/guides/server-admin/partials/managing-clients/con-protocol-mappers.adoc",
+    "line": 123,
+    "title": "The UserInfo paragraph still says lightweight access tokens are rejected `by default`.",
+    "impact": "An administrator who reads the guide may look for a setting that turns the rejection off, and none exists any more.",
+    "detail": "The PR removes the paragraph right below this sentence that described the opt out. The words `by default` now point to an option that no longer exists.",
+    "fix": "Say that the UserInfo endpoint always rejects lightweight access tokens.",
+    "context": [
+     [
+      " ",
+      null,
+      118,
+      "IMPORTANT: For token exchange to work with lightweight access tokens, you must configure the audience mappers on the client that issues the lightweight token with the `Add to lightweight access token` setting turned ON. The token exchange requires the target client to be in the `aud` (audience) claim of the lightweight token."
+     ],
+     [
+      " ",
+      null,
+      119,
+      ""
+     ],
+     [
+      " ",
+      null,
+      120,
+      "Introspection endpoint::"
+     ],
+     [
+      " ",
+      null,
+      121,
+      ""
+     ],
+     [
+      " ",
+      null,
+      122,
+      "UserInfo endpoint restriction::"
+     ],
+     [
+      " ",
+      null,
+      123,
+      "  The UserInfo endpoint rejects lightweight access tokens by default, not for direct use with UserInfo. If you need user information from a lightweight access token, use one of these alternatives:"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6353169047",
+    "status": "fixed",
+    "point": "The reviewer asked to fix the failures in `StandardTokenExchangeV1Test` and `SubjectImpersonationTokenExchangeV1Test` and to rebase for the conflict in `changes-27_0_0.adoc`.",
+    "answer": "Both tests are updated at this commit to expect the new behaviour. `StandardTokenExchangeV1Test.testExchangeRptSubjectTokenKeepsSessionId` expects inactive for `client-exchanger` and active for `target`, and `SubjectImpersonationTokenExchangeV1Test` expects inactive for the token issued to audience `target`. The upgrade note now follows the removed event types section in `changes-27_0_0.adoc`, and that commit is in the branch history.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56186#pullrequestreview-6353169047",
+    "date": "2026-12-15",
+    "last": 6353169047
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Dropped the followup on `SubjectImpersonationTokenExchangeV1Test.java` line 314 because the first block of the same test still asserts `act`, the claim comes from session notes and does not depend on the audience, and no production event depends on the lost assertions.",
+    "Added a nit for the stale words `by default` in `con-protocol-mappers.adoc` line 123 because the PR removed the opt out that those words referred to.",
+    "Reworded the second `eudi` sentence because the audience check was already the default and only a deployment that had enabled a removed option is affected."
+   ]
+  },
+  "sha": "0bc133a99032bedb21e67f7b48c7da8fdcbd4944",
+  "notes": [],
+  "discussed": "2026-12-15T14:33:17Z",
+  "date": "2026-12-16"
+ },
+ "55954": {
+  "verdict": "approve",
+  "headline": "Removal of server held client private keys is sound and can merge.",
+  "summary": "The PR removes the `generate`, `download` and `generate-and-download` endpoints, drops `privateKey` from `CertificateRepresentation` and the admin clients, and deletes stored `.private.key` client attributes in a Liquibase migration. Create, update and realm import now skip private key attributes, and SAML installation exports only emit placeholders. The server side is small and well tested. The admin UI part is larger than the issue asks for, but it reads correct and the SAML paths are covered by Playwright tests, so nothing has to change before merge.",
+  "eudi": "No direct OpenID4VCI, OpenID4VP, HAIP or ARF impact. The change matches the key custody model those deployments expect, where the party that signs keeps its private key and the server only stores public material.",
+  "good": [
+   "The migration uses one case sensitive set based delete per dialect, fails closed on unknown databases, and the 19.0.3 and 24.0.4 fixtures prove that `custom.PRIVATE.KEY` survives.",
+   "`RepresentationToModel.updateClientProperties` filters `.private.key` attributes for create, update and realm import, and `ClientProtocolValidationTest` covers both paths.",
+   "Installation providers never emit stored keys, the admin event carries a sanitized representation, and the upgrade note tells operators to back up keys before upgrading."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "js/apps/admin-ui/src/clients/ClientDetails.tsx",
+    "line": 639,
+    "title": "The new admin UI tests do not cover an OIDC key import followed by a settings save.",
+    "impact": "If a later change breaks this path, an admin who rotates the JWKS of a `private_key_jwt` client and then saves the settings form writes the old `jwks.string` back, and the client fails to authenticate with its new key.",
+    "detail": "The settings save removes `jwks.string`, `use.jwks.string` and the `jwt.credential`, `saml.signing` and `saml.encryption` certificate attributes from the PUT, so a save cannot overwrite a key that was uploaded from the Keys tab. `reconcileCertificateAttributes` and `updateClientCredentialInfo` keep the form in step with the upload. The logic reads correct today. The Playwright tests in `saml.spec.ts` and `details.spec.ts` cover SAML certificate imports followed by a save and two queued saves. The tests this PR adds do not cover the OIDC path through `Keys.tsx`, `details.spec.ts` has no Keys tab test, and the private helpers have no unit tests.",
+    "fix": "In a later PR, add a Playwright test that imports a JWKS or certificate in the Keys tab of an OIDC client, saves the settings form, and checks that `getKeyInfo` still returns the imported key.",
+    "context": [
+     [
+      "+",
+      null,
+      634,
+      "        ]) {"
+     ],
+     [
+      "+",
+      null,
+      635,
+      "          for (const suffix of [\"certificate\", \"public.key\", \"kid\"]) {"
+     ],
+     [
+      "+",
+      null,
+      636,
+      "            delete settingsAttributes[`${prefix}.${suffix}`];"
+     ],
+     [
+      "+",
+      null,
+      637,
+      "          }"
+     ],
+     [
+      "+",
+      null,
+      638,
+      "        }"
+     ],
+     [
+      "+",
+      null,
+      639,
+      "        delete settingsAttributes[\"jwks.string\"];"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/saml/SamlProtocolFactory.java",
+    "line": 198,
+    "title": "New SAML clients still require client signatures without any certificate.",
+    "impact": "An admin who creates a SAML client with default settings gets `saml.client.signature=true` and no signing certificate, so every signed AuthnRequest fails with `INVALID_REQUESTER` until a certificate is imported.",
+    "detail": "The PR does not make this worse. The base `SamlProtocolFactory` generated a default key pair but stored only its certificate and never kept the private key, so the SP could never sign with it. Now that Keycloak generates no certificate at all, the default is just more visibly wrong.",
+    "fix": "In a separate change, default `saml.client.signature` to false for new clients without a certificate, or show a clear warning in the console until one is imported.",
+    "context": [
+     [
+      " ",
+      null,
+      193,
+      "        }"
+     ],
+     [
+      " ",
+      null,
+      194,
+      "        if (rep.getForcePostBinding() == null) {"
+     ],
+     [
+      " ",
+      null,
+      195,
+      "            client.setForcePostBinding(true);"
+     ],
+     [
+      " ",
+      null,
+      196,
+      "        }"
+     ],
+     [
+      " ",
+      null,
+      197,
+      ""
+     ],
+     [
+      " ",
+      null,
+      198,
+      "        if (rep.getClientSignature() == null) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "r6296973031",
+    "status": "answered",
+    "point": "Whether client private key attributes from a Keycloak 26 realm JSON stop being persisted when imported into Keycloak 27.",
+    "answer": "Yes. `RepresentationToModel.updateClientProperties` skips every attribute whose name ends in `.private.key` (`RepresentationToModel.java:611`). Both `createClient`, which realm import uses, and `updateClient` call it. `ClientProtocolValidationTest.testCreateSamlClientDoesNotStorePrivateKeys` covers create and update, and the 27.0.0 migration removes keys that are already stored.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55954#pullrequestreview-6296973031",
+    "date": "2026-12-11",
+    "last": 6296973031
+   },
+   {
+    "ref": "t4886384280",
+    "status": "fixed",
+    "point": "Rename the changeset to something generic such as `27.0.0-remove-client-attributes`.",
+    "answer": "This is done at head. The changeset id in `jpa-changelog-27.0.0.xml` is now `27.0.0-remove-client-attributes` and it points at `JpaUpdate27_0_0_RemoveLegacyClientAttributes`.",
+    "kind": "thread",
+    "where": "model/jpa/src/main/resources/META-INF/jpa-changelog-27.0.0.xml:69",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55954#discussion_r4886384280",
+    "date": "2026-12-11",
+    "last": 4886776361
+   },
+   {
+    "ref": "t4886388206",
+    "status": "fixed",
+    "point": "Rename the custom change class to match the generic changeset.",
+    "answer": "This is done at head. The class is now `JpaUpdate27_0_0_RemoveLegacyClientAttributes` and its task id reads \"Remove legacy client attributes for Keycloak 27.0.0\".",
+    "kind": "thread",
+    "where": "model/jpa/src/main/java/org/keycloak/connections/jpa/updater/liquibase/custom/JpaUpdate27_0_0_RemoveClientPrivateKeys.java:74",
+    "authors": [
+     "mposolda"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/55954#discussion_r4886388206",
+    "date": "2026-12-11",
+    "last": 4886783346
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Downgraded the `ClientDetails.tsx` finding from minor to followup and narrowed it to the missing OIDC key import test, because the draft named no production failure, said itself that the logic is correct, and the queue answers review comments about races between uploads and saves.",
+    "Moved that finding from line 256 to line 639, where the settings save removes `jwks.string` from the PUT, because that is the code the missing test would protect.",
+    "Dropped the line count claims and the advice to split the UI work into its own PR, because size alone is not a production problem.",
+    "Changed the verdict from `comment` to `approve`, because no major or minor finding remains.",
+    "Rewrote the headline and the last summary sentence to match the new verdict.",
+    "Corrected the reference in the `r6296973031` answer from `RepresentationToModel.java:610` to line 611, because line 610 is the comment and line 611 holds the check."
+   ]
+  },
+  "sha": "05e6b9d05b0fa761ac1d089dd0fb9a1637101324",
+  "notes": [],
+  "discussed": "2026-12-15T17:59:06Z",
+  "date": "2026-12-16"
  }
 }
