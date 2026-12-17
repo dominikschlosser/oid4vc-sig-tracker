@@ -8069,5 +8069,718 @@
   "notes": [],
   "discussed": "2026-12-15T17:59:06Z",
   "date": "2026-12-16"
+ },
+ "56322": {
+  "verdict": "approve",
+  "headline": "Correct and tested fix that stops a replaced flow from keeping an earlier policy's LoA.",
+  "summary": "The PR clears the level note when a later `auth-flow-enforcer` executor replaces the flow without its own level. Before, a password only flow chosen by the last policy kept level 3 from an earlier OTP policy, and `AcrStore.getAuthFlowLevel` granted it because its alias check only compares against the latest flow. The fix is small and correct, and two regression tests cover the non essential and essential cases. The reviewer's points on the required alias and the help text are valid but predate this PR, so they are followups.",
+  "eudi": "Issuers that gate credential issuance on `acr` or LoA from the Keycloak login no longer get a raised level for a password only login when client policies overlap. Nothing in the OpenID4VCI or OpenID4VP flows changes.",
+  "good": [
+   "The fix clears both the client note and the auth note, so the rolling upgrade fallback in `AcrStore.getAuthFlowLevel` cannot read a stale level.",
+   "The new tests reproduce the real overlap: an `acr-otp` policy runs first and a catch all password policy runs last.",
+   "The essential test checks the exact requested and fulfilled levels in the event detail."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutorFactory.java",
+    "line": 38,
+    "title": "The `auth-flow-alias` property is still optional, so an executor with only a level silently does nothing.",
+    "impact": "An admin who sets only `auth-flow-loa` on the executor expects the level to be enforced, but logins run the default flow with no level.",
+    "detail": "`executeOnAuthorizationRequest` returns without any effect when `getAuthFlowAlias()` is null, so the configured level is ignored. The level is also only meaningful together with a flow, because `AcrStore.getAuthFlowLevel` ties it to the requested flow alias. rmartinc raised this in the review. The gap existed before this PR and the PR does not make it worse.",
+    "fix": "Build `AUTH_FLOW_ALIAS_PROPERTY` with the `ProviderConfigProperty` constructor that takes `secret` and `required`, passing `false` and `true`. The admin console form then rejects an empty alias. `ClientPoliciesUtil.isValidExecutor` does not read the flag and calls only `validateConfig()`. Override `validateConfig()` in `AuthenticationFlowSelectorExecutor.Configuration` if the REST API should reject a missing alias too.",
+    "context": [
+     [
+      " ",
+      null,
+      33,
+      "    public static final String PROVIDER_ID = \"auth-flow-enforcer\";"
+     ],
+     [
+      " ",
+      null,
+      34,
+      ""
+     ],
+     [
+      " ",
+      null,
+      35,
+      "    public static final String AUTH_FLOW_ALIAS = \"auth-flow-alias\";"
+     ],
+     [
+      " ",
+      null,
+      36,
+      "    public static final String AUTH_FLOW_LOA = \"auth-flow-loa\";"
+     ],
+     [
+      " ",
+      null,
+      37,
+      ""
+     ],
+     [
+      " ",
+      null,
+      38,
+      "    private static final ProviderConfigProperty AUTH_FLOW_ALIAS_PROPERTY = new ProviderConfigProperty("
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutorFactory.java",
+    "line": 69,
+    "title": "`getHelpText` returns an empty string.",
+    "impact": "Admins see no description of the executor and may expect it to apply to the device flow or other grants.",
+    "detail": "`executeOnEvent` reacts only to `ClientPolicyEvent.AUTHORIZATION_REQUEST`, so the executor has no effect on the device authorization endpoint or other grants. rmartinc asked for a help text that says so.",
+    "fix": "Return a short description that says the executor selects the browser flow and its level for authorization requests only.",
+    "context": [
+     [
+      " ",
+      null,
+      64,
+      "    public String getId() {"
+     ],
+     [
+      " ",
+      null,
+      65,
+      "        return PROVIDER_ID;"
+     ],
+     [
+      " ",
+      null,
+      66,
+      "    }"
+     ],
+     [
+      " ",
+      null,
+      67,
+      ""
+     ],
+     [
+      " ",
+      null,
+      68,
+      "    @Override"
+     ],
+     [
+      " ",
+      null,
+      69,
+      "    public String getHelpText() {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "t4950312355",
+    "status": "open",
+    "point": "rmartinc asked to make the flow alias property required because the executor does nothing without it.",
+    "answer": "This still holds at this commit. `AUTH_FLOW_ALIAS_PROPERTY` in `AuthenticationFlowSelectorExecutorFactory` is not marked required, and `executeOnAuthorizationRequest` skips everything, including the level, when the alias is null. The gap predates this PR, so it can go in here or in a small followup.",
+    "kind": "thread",
+    "where": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutor.java:98",
+    "authors": [
+     "rmartinc"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56322#discussion_r4950312355",
+    "date": "2026-12-16",
+    "last": 4950312355
+   },
+   {
+    "ref": "r6376710842",
+    "status": "open",
+    "point": "rmartinc found the fix good but requested changes: the required alias, a help text, and a note that the executor only works for authorization requests.",
+    "answer": "The LoA fix itself is correct and tested. The required flag and the help text are not in this commit yet. `getHelpText` still returns an empty string, although `executeOnEvent` only handles `AUTHORIZATION_REQUEST`. Both gaps predate this PR, so they can go in here or in a small followup.",
+    "kind": "review",
+    "where": "",
+    "authors": [
+     "rmartinc"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56322#pullrequestreview-6376710842",
+    "date": "2026-12-16",
+    "last": 6376710842
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Reworded the point of `r6376710842`, because the review state is changes requested and the draft said that rmartinc approved.",
+    "Added to the fix of the first finding that `ClientPoliciesUtil.isValidExecutor` does not check `required`, because the flag alone would not stop a missing alias sent through the REST API."
+   ]
+  },
+  "sha": "4ac3d2d773c1fd4c2c62afe2ca177629f1919b07",
+  "notes": [],
+  "discussed": "2026-12-16T17:37:18Z",
+  "date": "2026-12-17"
+ },
+ "56332": {
+  "verdict": "comment",
+  "headline": "Sound size guards for stored request data, but the new continue-after-skip path is untested.",
+  "summary": "The PR bounds what the authorization, PAR, device, CIBA, logout and broker endpoints keep in caches and authentication sessions. It counts names toward the limits, switches skipped parameters from `break` to `continue`, and makes PAR fail fast and store only recognized and validated parameters. Every new rejection I traced returns a 400, not a 500, and the PAR metadata keys can no longer be injected by the client. The main gap is that no test shows parsing continues after a skipped parameter, which is the headline behaviour change.",
+  "eudi": "`authorization_details` and `issuer_state` are not in `KNOWN_REQ_PARAMS`, so OID4VCI wallets using PAR now get a 400 instead of a silent drop when they exceed `add-req-params-max-size` (2,000) or `add-req-params-max-number` (5). Issuers that expect large `authorization_details` with many claim descriptions should raise `add-req-params-max-size` before upgrading.",
+  "good": [
+   "PAR now stores only `KNOWN_REQ_PARAMS` and validated additional parameters, and it strips `par.client.id`, `par.created.time` and `par.dpop.proof.jkt` from client input, so a client can no longer plant trusted metadata.",
+   "Replacing an already stored parameter is not counted twice, so a JAR at PAR that repeats form parameters is not rejected by the count limit.",
+   "The signed CIBA parser rejects oversized standard claims instead of falling back to the unsigned form value."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/test/java/org/keycloak/protocol/oidc/endpoints/request/AuthzEndpointRequestParserSanitizationTest.java",
+    "line": 400,
+    "title": "No test shows that parsing continues after a skipped parameter.",
+    "impact": "If `continue` turns back into `break`, an authorization request with one oversized custom parameter before `authorization_details` or `issuer_state` silently loses the OID4VCI parameters again.",
+    "detail": "The description's main behaviour change is that `extractAdditionalReqParams` skips an offending parameter with `continue` instead of stopping. In the non-fail-fast tests this PR adds, the skipped parameter is always the last one: `testNewAdditionalParamAtLimitStillIgnoredWhenNotFailFast`, `testOversizedReplacementIsIgnoredWhenNotFailFastAndKeepsEarlierEntry`, and `additionalParamNameTooLongIsNotStored` in `DeviceAuthorizationSizeGuardsTest`, where every name is oversized. All of them pass with `break` as well. Copilot raised the same point on this test.",
+    "fix": "In a non-fail-fast `TestParser` (it keeps insertion order), put an oversized name, then an oversized value, then a valid parameter, and assert that the valid one is stored. Add one case where an excess new name is followed by a replacement of an existing name and assert that the replacement is applied.",
+    "context": [
+     [
+      "-",
+      260,
+      null,
+      "            return params.keySet();"
+     ],
+     [
+      "+",
+      null,
+      396,
+      "        assertThrows(ErrorResponseException.class, () -> requestObject.parseRequest(request));"
+     ],
+     [
+      "+",
+      null,
+      397,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      398,
+      ""
+     ],
+     [
+      "+",
+      null,
+      399,
+      "    @Test"
+     ],
+     [
+      "+",
+      null,
+      400,
+      "    public void testNewAdditionalParamAtLimitStillIgnoredWhenNotFailFast() {"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/test/java/org/keycloak/protocol/oidc/endpoints/request/AuthzEndpointRequestParserOverallSizeTest.java",
+    "line": 99,
+    "title": "The overall-size tests would still pass if names were not counted or replacements were double counted.",
+    "impact": "A deployment that sets `add-req-params-max-overall-size` could silently lose name accounting or start rejecting valid replacements after a refactor.",
+    "detail": "Copilot pointed this out and it holds. In `testDifferentNamesAreStillSummed` the values alone are 3,800 characters, more than the 3,000 limit. `ex\\rtra` and `extra` are different keys, so the two \"replacement\" tests at lines 89 and 108 exercise a new parameter, not a replacement. In `testReplacementAcrossPassesWithinOverallLimitIsAllowed` the double-counted total is 2,948, which is still under 3,000. The limit is disabled by default, so this can wait.",
+    "fix": "Make the values total exactly the limit so only the names push it over. Replace an existing key in a second pass. Pick a replacement that fits only after the old size is subtracted.",
+    "context": [
+     [
+      "+",
+      null,
+      94,
+      ""
+     ],
+     [
+      "+",
+      null,
+      95,
+      "        assertThrows(ErrorResponseException.class, () -> parser.parseRequest(new AuthorizationEndpointRequest()));"
+     ],
+     [
+      "+",
+      null,
+      96,
+      "    }"
+     ],
+     [
+      "+",
+      null,
+      97,
+      ""
+     ],
+     [
+      "+",
+      null,
+      98,
+      "    @Test"
+     ],
+     [
+      "+",
+      null,
+      99,
+      "    public void testDifferentNamesAreStillSummed() {"
+     ]
+    ]
+   },
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/endpoints/LogoutEndpoint.java",
+    "line": 190,
+    "title": "The new logout length guard has no test.",
+    "impact": "If the guard is lost, RP-initiated logout again stores attacker-sized `state`, `ui_locales` and `post_logout_redirect_uri` in a logout authentication session without any visible failure.",
+    "detail": "Copilot pointed this out and it holds. None of the changed test files targets the logout endpoint. The check is short, so a single boundary test covers it.",
+    "fix": "In a logout test, send `state` at the limit and assert that the request is accepted, then send one character more and assert HTTP 400.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -174,6 +187,23 @@ public class LogoutEndpoint {"
+     ],
+     [
+      " ",
+      174,
+      187,
+      "                    OIDCLoginProtocol.ID_TOKEN_HINT);"
+     ],
+     [
+      " ",
+      175,
+      188,
+      "        }"
+     ],
+     [
+      " ",
+      176,
+      189,
+      ""
+     ],
+     [
+      "+",
+      null,
+      190,
+      "        // post_logout_redirect_uri, state, ui_locales and initiating_idp are stored in the logout authentication session,"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "docs/documentation/upgrading/topics/changes/changes-next-cve-2026-112206.adoc",
+    "line": 61,
+    "title": "The upgrade note overstates CIBA rejection and omits `post_logout_redirect_uri`.",
+    "impact": "An administrator who sees CIBA additional claims dropped, or RP-initiated logout returning 400, does not find the reason in the note.",
+    "detail": "Line 61 says an oversized claim in a signed request object is rejected. Only the standard claims are rejected, because `extractAdditionalReqParams` in `BackchannelAuthenticationEndpointRequestParser` still drops oversized additional claims from the signed request. Line 89 lists `state`, `ui_locales` and `initiating_idp` for logout, but `LogoutEndpoint` also rejects an oversized `post_logout_redirect_uri`. Copilot raised both.",
+    "fix": "Say that standard claims of a signed CIBA request are rejected and additional claims are dropped. Add `post_logout_redirect_uri` to the logout list.",
+    "context": [
+     [
+      "+",
+      null,
+      56,
+      "* `login_hint` is now limited to 255 characters, consistent with Keycloak's user-profile username and email length limits and with the limit already applied on the authorization endpoint. Previously unlimited."
+     ],
+     [
+      "+",
+      null,
+      57,
+      "* `binding_message` is not subject to this limit. The endpoint already rejects a value that is longer than 50 characters or that contains other than basic plain-text characters with `invalid_binding_message`."
+     ],
+     [
+      "+",
+      null,
+      58,
+      "* `id_token_hint` and `login_hint_token` are JWT values and are now limited to the token parameter maximum (default 20,000 characters). Previously unlimited."
+     ],
+     [
+      "+",
+      null,
+      59,
+      "* The names of additional parameters are now limited to 200 characters, the same fixed limit that already applies to their values. Previously the names were unlimited. The values (200 characters) and the number of additional parameters (5) are unchanged. A name or value that is too long is skipped on its own, as before."
+     ],
+     [
+      "+",
+      null,
+      60,
+      ""
+     ],
+     [
+      "+",
+      null,
+      61,
+      "An oversized recognized parameter in the form body is ignored. An oversized claim in a signed request object (`request` or `request_uri`) is rejected with `invalid_request`, because ignoring it would fall back to the unsigned value from the form body."
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "docs/guides/server-admin/partials/threat-mitigation/request-data-storage.adoc",
+    "line": 33,
+    "title": "The rate-limiting table leaves out RP-initiated logout.",
+    "impact": "An operator who copies the table into WAF rules leaves `/protocol/openid-connect/logout` open, though it creates a logout authentication session for unauthenticated callers.",
+    "detail": "The PR adds length checks to `LogoutEndpoint` because it stores caller data in an authentication session, but the endpoint is missing from the list of paths to rate limit. Copilot raised this.",
+    "fix": "Add a row for `GET and POST /realms/{realm}/protocol/openid-connect/logout` and name the logout authentication session as the stored data.",
+    "context": [
+     [
+      "+",
+      null,
+      28,
+      "|`GET and POST /realms/++{realm}++/protocol/openid-connect/auth`"
+     ],
+     [
+      "+",
+      null,
+      29,
+      "|Authentication session that holds the request parameters"
+     ],
+     [
+      "+",
+      null,
+      30,
+      "|Authentication session lifespan"
+     ],
+     [
+      "+",
+      null,
+      31,
+      "|==="
+     ],
+     [
+      "+",
+      null,
+      32,
+      ""
+     ],
+     [
+      "+",
+      null,
+      33,
+      "The size of the data for each request is limited for the PAR, device authorization, CIBA and authorization endpoints by the request parameter limits described in the following list. For the number of requests, use the rate limits described earlier."
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "c7783222402",
+    "status": "answered",
+    "point": "The author asks whether the remaining low Copilot findings belong in this PR or in the follow-up issues.",
+    "answer": "Most of them can go to the follow-up issues, because they are documentation or test-strength gaps and the code behaves correctly. The one I would add here is a test that shows parsing continues after a skipped parameter, since that is the main behaviour change and no current test catches a return to `break`. The CIBA wording and the missing `post_logout_redirect_uri` in the upgrade note are one-line fixes if you touch the note anyway.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "shawkins"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56332#issuecomment-7783222402",
+    "date": "2026-12-16",
+    "last": 7783222402
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I moved the upgrade note finding from line 67 to line 61 and changed the lines named in its detail from 67 and 95 to 61 and 89, because the draft used line numbers of the patch and not of the file.",
+    "I removed the lifetime from the fix of the rate-limiting table finding, because the lifetime of a logout authentication session is not shown in the code this PR touches.",
+    "I changed the fix of the logout test finding from asserting a redirect to asserting that the request is accepted, because a logout request with only `state` shows the confirmation page and does not redirect.",
+    "I named `BackchannelAuthenticationEndpointRequestParser` in the upgrade note finding, because the authorization parser has a method with the same name that the first finding refers to."
+   ]
+  },
+  "sha": "67d235a50d6730fc14412d6be9a4bc336a5d0ce9",
+  "notes": [],
+  "discussed": "2026-12-16T19:34:48Z",
+  "date": "2026-12-17"
+ },
+ "56343": {
+  "verdict": "approve",
+  "headline": "Replace now keeps the remaining lifespan, so CIBA and device codes expire again.",
+  "summary": "The PR makes `replace` on the embedded and remote Infinispan single-use providers pass the time still left on the entry. Before, the write fell back to the `actionTokens` default, which sets no lifespan, so a denied device code or CIBA request, or an approved one that was never redeemed, stayed in the cache forever. Both providers keep immortal entries immortal and never pass a lifespan of 0, and the result matches the JPA provider, whose `replace` never touches the expire column. I found nothing that must change before merge.",
+  "eudi": "The change does not touch OID4VCI or OID4VP flows, because `DefaultCredentialOfferStorage` only uses `put`, `get` and `remove`. EUDI deployments that also run the device or CIBA grants stop leaking cache entries.",
+  "good": [
+   "The remaining lifespan is computed from the entry metadata, so the original deadline holds without new persisted state.",
+   "The remote provider avoids the HotRod lifespan of 0, which would have meant the cache default.",
+   "The model test replaces late in the lifespan and checks the entry is gone after the original deadline, on both embedded and remote profiles."
+  ],
+  "findings": [
+   {
+    "severity": "nit",
+    "file": "server-spi/src/main/java/org/keycloak/models/SingleUseObjectProvider.java",
+    "line": 71,
+    "title": "The new SPI javadoc does not say what happens to the expiration.",
+    "impact": "An author of a custom `SingleUseObjectProvider` reads this line as the contract for `replace` and cannot tell whether the lifespan restarts or the original deadline is kept.",
+    "detail": "The line reads \"If the previous record contains expiration is it respected\". The sentence is garbled, and \"respected\" fits both a restarted lifespan and a kept deadline. The embedded Infinispan, remote Infinispan and JPA providers keep the original deadline.",
+    "fix": "Write \"The expiration of the existing entry is kept. The replacement does not extend or remove it.\"",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -68,6 +68,7 @@ public interface SingleUseObjectProvider extends Provider {"
+     ],
+     [
+      " ",
+      68,
+      68,
+      ""
+     ],
+     [
+      " ",
+      69,
+      69,
+      "    /**"
+     ],
+     [
+      " ",
+      70,
+      70,
+      "     * Replaces data associated with the given key in the store if the store contains the key."
+     ],
+     [
+      "+",
+      null,
+      71,
+      "     * If the previous record contains expiration is it respected"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I dropped the nit about `readState` counting tombstones, because `tests/base` has no clustered server and the embedded `removeAsync` has no remote owner to wait for in the single node runs this test can use.",
+    "I reworded the javadoc nit from a grammar point to a contract ambiguity, because a pure style point is out of scope and the unclear deadline rule is what matters to provider authors.",
+    "I shortened the summary to four sentences and made it say that only denied or never redeemed codes leaked, because a redeemed code was already removed by the token request.",
+    "I added to the summary that the JPA `replace` leaves the expire column alone, because I checked `JpaSingleUseObjectProvider.replace` and it only updates the notes."
+   ]
+  },
+  "sha": "b929b6da0f228e2ca1137b4b959b27cdd78923a7",
+  "notes": [],
+  "discussed": "2026-12-17T01:04:33Z",
+  "date": "2026-12-17"
+ },
+ "56270": {
+  "verdict": "approve",
+  "headline": "Correct fix that validates and strips OIDC parameters in opaque custom-scheme redirect URIs.",
+  "summary": "The PR makes `RedirectUtils` read the query of an opaque redirect URI such as `myapp:callback?code=x` from the scheme-specific part, so forbidden OIDC parameters there are rejected like in hierarchical URIs. `OIDCRedirectUriBuilder` now splits the query and fragment of an opaque URI into separate builder components, so stripping works and response parameters no longer land after a second `?` or `#`. The split uses the same `replaceQuery` and `fragment` encoding as the hierarchical parse path, so `%xx` escapes are kept and decoded-name stripping behaves the same. Clients that need the old behaviour keep the existing `allowOidcParamsInRedirectUris` switch, and I found nothing that must change.",
+  "eudi": "Wallets that use an opaque private-use scheme redirect carrying a query or fragment, such as `wallet:cb?flow=pid`, in the OpenID4VCI authorization code flow now get a well-formed authorization response, and polluted redirect URIs are rejected. Wallets with hierarchical schemes such as `com.example.wallet:/cb` or `eudi-wallet://cb` are unaffected.",
+  "good": [
+   "The fix covers both layers: validation in `RedirectUtils` and the stripping defence in `OIDCRedirectUriBuilder`.",
+   "Opaque URIs without a query or fragment, and all hierarchical URIs, keep their old parsing.",
+   "The query mode test asserts the exact output URI, so a regression to the double `?` shape would fail."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/protocol/oidc/utils/OIDCRedirectUriBuilder.java",
+    "line": 106,
+    "title": "The `base.isEmpty()` early return leaves opaque URIs with an empty base such as `myapp:?x=1` unsplit, as the Copilot review noted.",
+    "impact": "A client that registers `myapp:*` and sends `redirect_uri=myapp:?x=1` with query response mode still gets `myapp:?x=1?code=...`, and with `allowOidcParamsInRedirectUris` enabled preloaded forbidden parameters also stay in place.",
+    "detail": "For an empty base the method returns the original builder, so the query stays in `ssp` and neither stripping nor `queryParam` sees it. The malformed response does not need the compatibility switch. A URI such as `myapp:?x=1` has no forbidden parameter, so it passes `containsForbiddenOidcParameters` for every client, and `matchesRedirects` accepts it for a registered `myapp:*` because it cuts the redirect at `?`. Surviving forbidden parameters are a separate effect. Default clients reject them at `RedirectUtils.java:179`. Only the compatibility switch in `AuthorizationEndpointChecker.isAllowOidcParamsInRedirectUris` passes an empty set, so for those clients the builder is the only defence. The gap existed for every opaque URI before this PR and a scheme-only redirect with a query is rare, so the PR does not make it worse. The guard is not needed for the split itself: `KeycloakUriBuilder.fromUri(\"myapp:\")` does not match the opaque pattern and parses to a scheme-only builder, which then builds `myapp:?x=1&code=...`.",
+    "fix": "Remove the `base.isEmpty()` return and add a query mode case for `myapp:?code=evil&legit=keep` to `OIDCRedirectUriBuilderTest`. Keep a fallback for the case where no query is left, because `myapp:` and `myapp:#...` have no scheme-specific part and `java.net.URI` rejects them.",
+    "context": [
+     [
+      "+",
+      null,
+      101,
+      "        if (query == null && fragment == null) {"
+     ],
+     [
+      "+",
+      null,
+      102,
+      "            return uriBuilder;"
+     ],
+     [
+      "+",
+      null,
+      103,
+      "        }"
+     ],
+     [
+      "+",
+      null,
+      104,
+      "        String ssp = uri.getRawSchemeSpecificPart();"
+     ],
+     [
+      "+",
+      null,
+      105,
+      "        String base = query == null ? ssp : ssp.substring(0, ssp.indexOf('?'));"
+     ],
+     [
+      "+",
+      null,
+      106,
+      "        if (base.isEmpty()) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Rewrote the impact and detail of the empty-base finding, because the double `?` response also hits default clients with a harmless query such as `myapp:?x=1`, and only the surviving forbidden parameters need the compatibility switch.",
+    "Extended the fix of the empty-base finding, because removing the guard alone makes `KeycloakUriBuilder.build` fail in fragment and form post modes when no query is left, since `myapp:` and `myapp:#...` have no scheme-specific part and are not valid `java.net.URI` values.",
+    "Changed the empty-base finding from nit to followup, because the gap existed before the PR, the PR does not make it worse, and the fix is not a drop-in removal of the guard.",
+    "Dropped the sentence about hierarchical URIs from the summary, because the format allows four sentences and the point is already listed under `good`."
+   ]
+  },
+  "sha": "defc48f69b20c8af8198da5480264407f29cba1b",
+  "notes": [],
+  "discussed": "2026-12-16T07:27:00Z",
+  "date": "2026-12-17"
+ },
+ "56273": {
+  "verdict": "comment",
+  "headline": "Partial import now runs client policies, but the `REGISTERED` test and upgrade note are missing.",
+  "summary": "The PR passes the caller's `AdminAuth` to the partial import session, so `ClientsPartialImport` triggers the same `REGISTER`, `REGISTER_NODE` and `REGISTERED` client policy events as `ClientsResource.createClientModel`. A rejection rolls the import back and returns 400. The event order matches the client endpoint, and startup and full realm import are untouched. The new `REGISTERED` loop has no test, and the stricter endpoint behaviour has no upgrade note.",
+  "eudi": "No direct effect on credential issuance or presentation. Realms that use client policies to enforce wallet or issuer client profiles can no longer have those policies bypassed by an admin partial import.",
+  "good": [
+   "The event order and context setup match `ClientsResource.createClientModel`, including `setClient` before `REGISTERED`.",
+   "Policies only run when the admin endpoint sets the session attribute, so startup and full realm import keep their behaviour.",
+   "The tests cover rejection, success and a rejected overwrite that keeps the existing client."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "services/src/main/java/org/keycloak/partialimport/ClientsPartialImport.java",
+    "line": 173,
+    "title": "The new `REGISTERED` trigger has no test.",
+    "impact": "If this loop broke, a realm that relies on `saml-signature-enforcer`, `saml-secure-client-uris`, `tls-client-auth-ca-subject-dn` or `secret-rotation` would silently stop applying them to partially imported clients.",
+    "detail": "The PR adds three tests. Two of them contain rejections, and those fail during `REGISTER` (`FullScopeDisabledExecutor`) or `REGISTER_NODE` (`SecureClientNodeExecutor`). All three tests still pass if the loop at lines 173 to 183 is removed. Executors such as `SamlSignatureEnforcerExecutor` and `ClientSecretRotationExecutor` act only on `REGISTERED`. The Copilot reviewer raised the same gap.",
+    "fix": "Add a partial import test with a `REGISTERED` only executor such as `saml-signature-enforcer`. Assert a 400, that no new client is stored, and that a rejected overwrite keeps the original client.",
+    "context": [
+     [
+      "@",
+      null,
+      null,
+      "@@ -144,9 +169,30 @@ public class ClientsPartialImport extends AbstractPartialImport<ClientRepresenta"
+     ],
+     [
+      " ",
+      144,
+      169,
+      "                throw ErrorResponse.error(\"Failed to import client \" + client.getClientId() + \": \" + r.getAllErrorsAsString(), Response.Status.BAD_REQUEST);"
+     ],
+     [
+      " ",
+      145,
+      170,
+      "            });"
+     ],
+     [
+      " ",
+      146,
+      171,
+      "        }"
+     ],
+     [
+      "+",
+      null,
+      172,
+      ""
+     ],
+     [
+      "+",
+      null,
+      173,
+      "        AdminAuth adminAuth = session.getAttribute(ADMIN_AUTH_ATTRIBUTE, AdminAuth.class);"
+     ]
+    ]
+   },
+   {
+    "severity": "minor",
+    "file": "docs/documentation/upgrading/topics/changes/changes-27_0_0.adoc",
+    "line": 1,
+    "title": "The upgrade notes do not mention that partial import now enforces client policies.",
+    "impact": "A deployment that provisions clients with `POST /admin/realms/{realm}/partialImport` into a realm with client policies starts getting 400 responses, or silently adjusted clients, after the upgrade without any notice.",
+    "detail": "The same release notes already describe similar stricter checks for partial import, such as protocol mapper and URI template validation. This change rejects payloads that used to be accepted, and that breaks scripted provisioning. Executors with auto configuration, such as `secure-client-authenticator` with a default authenticator or `tls-client-auth-ca-subject-dn`, now also change the imported client instead of storing it as sent.",
+    "fix": "Add a short section to the breaking changes in the upgrade notes of the next release, currently `changes-27_0_0.adoc`, near the protocol mapper and URI template validation sections. Say that partial import through the Admin REST API now evaluates the realm's client policies for created and overwritten clients, that overwritten clients run the register events, that a rejection returns 400 and rolls the whole import back, and that auto configuring executors can change the imported clients.",
+    "context": [
+     [
+      " ",
+      null,
+      1,
+      "// ------------------------ Breaking changes ------------------------  //"
+     ]
+    ]
+   },
+   {
+    "severity": "nit",
+    "file": "services/src/main/java/org/keycloak/partialimport/ClientsPartialImport.java",
+    "line": 192,
+    "title": "A policy rejection does not say which client failed.",
+    "impact": "An admin who imports a realm export with dozens of clients into a realm with client policies gets a 400 such as `Not permitted to enable fullScopeAllowed` and has to find the client by trial.",
+    "detail": "`triggerClientPolicies` returns only `cpe.getError()` and `cpe.getErrorDetail()`, while the validation error at line 169 names the client. A `REGISTER` rejection at least logs the client name through the catch in `AbstractPartialImport.doImport`. A `REGISTERED` rejection runs outside that catch, so neither the log nor the response names the client.",
+    "fix": "Pass the client id to `triggerClientPolicies` and prefix the error description with it, as line 169 does.",
+    "context": [
+     [
+      "+",
+      null,
+      187,
+      "    private static void triggerClientPolicies(KeycloakSession session, ClientPolicyContext context) {"
+     ],
+     [
+      "+",
+      null,
+      188,
+      "        try {"
+     ],
+     [
+      "+",
+      null,
+      189,
+      "            session.clientPolicy().triggerOnEvent(context);"
+     ],
+     [
+      "+",
+      null,
+      190,
+      "        } catch (ClientPolicyException cpe) {"
+     ],
+     [
+      "+",
+      null,
+      191,
+      "            session.getTransactionManager().setRollbackOnly();"
+     ],
+     [
+      "+",
+      null,
+      192,
+      "            throw new ErrorResponseException(cpe.getError(), cpe.getErrorDetail(), Response.Status.BAD_REQUEST);"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Corrected the test finding from \"Both new tests\" to three new tests, two of which contain rejections, and named the executors that reject, because the PR adds one test in `ClientPoliciesClientCRUDTest` and two in `SecureClientNodeExecutorTest`.",
+    "Extended the upgrade note finding to cover auto configuring executors, overwrites and the rollback, and pointed the fix at the breaking changes part, because the PR also changes imported clients and not only rejects them.",
+    "Added a nit that a policy rejection does not name the failing client, because a `REGISTERED` rejection is neither logged with the client name nor reported with it."
+   ]
+  },
+  "sha": "ceea678fdbbe43d12b7a89c833e591be715cfbc7",
+  "notes": [],
+  "discussed": "2026-12-16T07:28:56Z",
+  "date": "2026-12-17"
  }
 }

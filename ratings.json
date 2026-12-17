@@ -1855,7 +1855,7 @@
   "specs": [],
   "note": "The downscope executor drops the claims of parameterized scopes in token exchange and the JWT Authorization Grant. EUDI wallets and verifiers use neither grant.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56172": {
@@ -1882,7 +1882,7 @@
   "specs": [],
   "note": "This PR caps local cache entries, including the keys and CRL caches, at one hour and retries a failed cache invalidation once. It shortens how long a node can keep stale data after a lost cluster message, which is general cluster reliability.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56195": {
@@ -1891,7 +1891,7 @@
   "specs": [],
   "note": "The broker callback does not check that it comes from the identity provider the login started with, so a user can switch to another brokered provider. The user still signs in only as the account they authenticated, so a relying party that runs the OID4VP identity provider next to other providers mainly gets misleading audit events.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56198": {
@@ -1900,7 +1900,7 @@
   "specs": [],
   "note": "With overlapping client policies a later flow replacement keeps the LoA of an earlier policy, so someone with only the password can skip MFA and get a token with the higher LoA. An attestation provider that requires MFA before issuance could issue to that person.",
   "why": "",
-  "checked": "2026-12-15T06:39:28Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56199": {
@@ -1936,7 +1936,7 @@
   "specs": [],
   "note": "This PR lets Keycloak sign tokens with ML-DSA. EUDI credentials and HAIP use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-16T06:37:40Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56257": {
@@ -1945,7 +1945,7 @@
   "specs": [],
   "note": "Partial import stores clients without checking the realm's client policies. Only an admin with manage-realm can use it, and that admin can change the policies anyway.",
   "why": "",
-  "checked": "2026-12-16T06:37:40Z",
+  "checked": "2026-12-17T06:39:35Z",
   "rules": "7ba2d79152a94c62"
  },
  "56259": {
@@ -1955,6 +1955,87 @@
   "note": "This task adds a TLS handshake test for a truststore with ML-DSA roots. EUDI trust chains use ECDSA and don't need ML-DSA.",
   "why": "",
   "checked": "2026-12-16T06:37:40Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56308": {
+  "rating": "medium",
+  "basis": "security",
+  "specs": [],
+  "note": "This CVE lets a login finish below the client's Minimum ACR Value when a conditional OTP step is skipped. An attestation provider that relies on that minimum before issuance could issue to someone who only knows the password.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56314": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR backports the fix for how long Keycloak caches SAML metadata and SPIFFE bundle keys. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56315": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR is a second backport of the fix for how long Keycloak caches SAML metadata and SPIFFE bundle keys. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56316": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "Keycloak applies wildcard patterns to opaque redirect URIs such as mailto addresses. The risk needs an admin to register such a wildcard, and wallets are not registered clients with redirect URIs.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56332": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This PR limits the size and number of additional request parameters to stop resource exhaustion at the authorization, PAR, device and CIBA endpoints. Wallets use PAR and the authorization endpoint, but the attack only affects availability and rate limiting already reduces it.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56340": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This issue hardens parameter parsing at the CIBA, PAR and device authorization endpoints. Only the PAR changes touch wallet issuance, and they tighten edge cases without a known exploit.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56341": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This issue adds tests and documentation for the size limits on logout and broker login parameters. EUDI issuance and presentation don't depend on these endpoints.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56342": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "SingleUseObjectProvider.replace in Infinispan drops the lifespan, so replaced entries never expire. The issue shows the leak in the CIBA flow, which EUDI issuance and presentation don't use.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56345": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "A forged back-channel logout token breaks logins through an OIDC identity provider configured with a fixed public key. It concerns brokering to external IdPs and not OpenID4VC.",
+  "why": "",
+  "checked": "2026-12-17T06:37:56Z",
   "rules": "7ba2d79152a94c62"
  }
 }
