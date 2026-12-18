@@ -8072,130 +8072,21 @@
  },
  "56322": {
   "verdict": "approve",
-  "headline": "Correct and tested fix that stops a replaced flow from keeping an earlier policy's LoA.",
-  "summary": "The PR clears the level note when a later `auth-flow-enforcer` executor replaces the flow without its own level. Before, a password only flow chosen by the last policy kept level 3 from an earlier OTP policy, and `AcrStore.getAuthFlowLevel` granted it because its alias check only compares against the latest flow. The fix is small and correct, and two regression tests cover the non essential and essential cases. The reviewer's points on the required alias and the help text are valid but predate this PR, so they are followups.",
-  "eudi": "Issuers that gate credential issuance on `acr` or LoA from the Keycloak login no longer get a raised level for a password only login when client policies overlap. Nothing in the OpenID4VCI or OpenID4VP flows changes.",
+  "headline": "Correct fix that stops a later flow selector from inheriting an earlier policy's LoA.",
+  "summary": "The PR makes `AuthenticationFlowSelectorExecutor` remove the flow level notes when it replaces the flow without a configured LoA. Before this, a later matching policy could switch to a weaker flow while the earlier policy's level stayed in the session, so `AcrStore.getAuthFlowLevel` granted that level for the weaker flow. It also marks `auth-flow-alias` as required and adds help text, as the reviewer asked. The fix is small and correct, and the two new tests cover both the plain and the essential ACR request.",
+  "eudi": "Deployments that use client policies to pick a stronger login flow, for example before issuing a PID or another credential that needs a high LoA, can no longer get that LoA from a password only flow when two policies overlap. Nothing in the OpenID4VCI or OpenID4VP protocol paths changes.",
   "good": [
-   "The fix clears both the client note and the auth note, so the rolling upgrade fallback in `AcrStore.getAuthFlowLevel` cannot read a stale level.",
-   "The new tests reproduce the real overlap: an `acr-otp` policy runs first and a catch all password policy runs last.",
-   "The essential test checks the exact requested and fulfilled levels in the event detail."
+   "The removal clears both the client note and the auth note, so the `KC_RESTART` cookie and `AuthenticationProcessor.recreate` cannot bring the stale level back.",
+   "The essential ACR test checks the exact error detail with requested level 3 and fulfilled level 1, which pins the security outcome.",
+   "The help text now states that the executor applies only to the authorization request."
   ],
-  "findings": [
-   {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutorFactory.java",
-    "line": 38,
-    "title": "The `auth-flow-alias` property is still optional, so an executor with only a level silently does nothing.",
-    "impact": "An admin who sets only `auth-flow-loa` on the executor expects the level to be enforced, but logins run the default flow with no level.",
-    "detail": "`executeOnAuthorizationRequest` returns without any effect when `getAuthFlowAlias()` is null, so the configured level is ignored. The level is also only meaningful together with a flow, because `AcrStore.getAuthFlowLevel` ties it to the requested flow alias. rmartinc raised this in the review. The gap existed before this PR and the PR does not make it worse.",
-    "fix": "Build `AUTH_FLOW_ALIAS_PROPERTY` with the `ProviderConfigProperty` constructor that takes `secret` and `required`, passing `false` and `true`. The admin console form then rejects an empty alias. `ClientPoliciesUtil.isValidExecutor` does not read the flag and calls only `validateConfig()`. Override `validateConfig()` in `AuthenticationFlowSelectorExecutor.Configuration` if the REST API should reject a missing alias too.",
-    "context": [
-     [
-      " ",
-      null,
-      33,
-      "    public static final String PROVIDER_ID = \"auth-flow-enforcer\";"
-     ],
-     [
-      " ",
-      null,
-      34,
-      ""
-     ],
-     [
-      " ",
-      null,
-      35,
-      "    public static final String AUTH_FLOW_ALIAS = \"auth-flow-alias\";"
-     ],
-     [
-      " ",
-      null,
-      36,
-      "    public static final String AUTH_FLOW_LOA = \"auth-flow-loa\";"
-     ],
-     [
-      " ",
-      null,
-      37,
-      ""
-     ],
-     [
-      " ",
-      null,
-      38,
-      "    private static final ProviderConfigProperty AUTH_FLOW_ALIAS_PROPERTY = new ProviderConfigProperty("
-     ]
-    ]
-   },
-   {
-    "severity": "followup",
-    "file": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutorFactory.java",
-    "line": 69,
-    "title": "`getHelpText` returns an empty string.",
-    "impact": "Admins see no description of the executor and may expect it to apply to the device flow or other grants.",
-    "detail": "`executeOnEvent` reacts only to `ClientPolicyEvent.AUTHORIZATION_REQUEST`, so the executor has no effect on the device authorization endpoint or other grants. rmartinc asked for a help text that says so.",
-    "fix": "Return a short description that says the executor selects the browser flow and its level for authorization requests only.",
-    "context": [
-     [
-      " ",
-      null,
-      64,
-      "    public String getId() {"
-     ],
-     [
-      " ",
-      null,
-      65,
-      "        return PROVIDER_ID;"
-     ],
-     [
-      " ",
-      null,
-      66,
-      "    }"
-     ],
-     [
-      " ",
-      null,
-      67,
-      ""
-     ],
-     [
-      " ",
-      null,
-      68,
-      "    @Override"
-     ],
-     [
-      " ",
-      null,
-      69,
-      "    public String getHelpText() {"
-     ]
-    ]
-   }
-  ],
+  "findings": [],
   "discussion": [
    {
-    "ref": "t4950312355",
-    "status": "open",
-    "point": "rmartinc asked to make the flow alias property required because the executor does nothing without it.",
-    "answer": "This still holds at this commit. `AUTH_FLOW_ALIAS_PROPERTY` in `AuthenticationFlowSelectorExecutorFactory` is not marked required, and `executeOnAuthorizationRequest` skips everything, including the level, when the alias is null. The gap predates this PR, so it can go in here or in a small followup.",
-    "kind": "thread",
-    "where": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutor.java:98",
-    "authors": [
-     "rmartinc"
-    ],
-    "url": "https://github.com/keycloak/keycloak/pull/56322#discussion_r4950312355",
-    "date": "2026-12-16",
-    "last": 4950312355
-   },
-   {
     "ref": "r6376710842",
-    "status": "open",
-    "point": "rmartinc found the fix good but requested changes: the required alias, a help text, and a note that the executor only works for authorization requests.",
-    "answer": "The LoA fix itself is correct and tested. The required flag and the help text are not in this commit yet. `getHelpText` still returns an empty string, although `executeOnEvent` only handles `AUTHORIZATION_REQUEST`. Both gaps predate this PR, so they can go in here or in a small followup.",
+    "status": "fixed",
+    "point": "The reviewer asked to make `auth-flow-alias` required, to add help text to the executor factory, and to say the executor applies only to the authorization request.",
+    "answer": "All three are in the commit. `AuthenticationFlowSelectorExecutorFactory.java:40` marks the alias as required, and `getHelpText` at line 70 describes the executor and says it applies only to the authorization request, not to the device flow or other endpoints.",
     "kind": "review",
     "where": "",
     "authors": [
@@ -8204,6 +8095,20 @@
     "url": "https://github.com/keycloak/keycloak/pull/56322#pullrequestreview-6376710842",
     "date": "2026-12-16",
     "last": 6376710842
+   },
+   {
+    "ref": "t4950312355",
+    "status": "fixed",
+    "point": "The executor does nothing when the flow alias is missing, so the alias property should be required.",
+    "answer": "The alias property is now created with `required` set to true at `AuthenticationFlowSelectorExecutorFactory.java:40`. The admin console applies the flag as a required rule for string properties in `StringComponent.tsx:25`. The server itself does not enforce the flag, because `ClientPoliciesUtil.isValidExecutor` only calls `validateConfig()`, which this executor does not override.",
+    "kind": "thread",
+    "where": "services/src/main/java/org/keycloak/services/clientpolicy/executor/AuthenticationFlowSelectorExecutor.java:98",
+    "authors": [
+     "rmartinc"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56322#discussion_r4950312355",
+    "date": "2026-12-16",
+    "last": 4963128766
    }
   ],
   "model": "claude-opus-5-5",
@@ -8212,14 +8117,15 @@
    "model": "claude-fable-5-2",
    "effort": "high",
    "changes": [
-    "Reworded the point of `r6376710842`, because the review state is changes requested and the draft said that rmartinc approved.",
-    "Added to the fix of the first finding that `ClientPoliciesUtil.isValidExecutor` does not check `required`, because the flag alone would not stop a missing alias sent through the REST API."
+    "In the answer to `t4950312355` I removed the claim that server side rejection could break the import of existing realms, because the code I read does not show it.",
+    "In the same answer I added that the admin console applies the `required` flag as a form rule in `StringComponent.tsx:25`, because that is where the new flag takes effect.",
+    "I put `KC_RESTART` in backticks in the first good point, because it is a code name."
    ]
   },
-  "sha": "4ac3d2d773c1fd4c2c62afe2ca177629f1919b07",
+  "sha": "ca1499a9642030a27ce353c6cd61fc7d728460ad",
   "notes": [],
-  "discussed": "2026-12-16T17:37:18Z",
-  "date": "2026-12-17"
+  "discussed": "2026-12-17T13:48:19Z",
+  "date": "2026-12-18"
  },
  "56332": {
   "verdict": "comment",
@@ -8782,5 +8688,357 @@
   "notes": [],
   "discussed": "2026-12-16T07:28:56Z",
   "date": "2026-12-17"
+ },
+ "56351": {
+  "verdict": "approve",
+  "headline": "Correct small fix so granted parameterized scopes keep their mappers after downscoping.",
+  "summary": "The PR makes `DefaultClientSessionContext.isAllowed` match a parameterized client scope such as `tenant` against restricted scope values such as `tenant:alpha`. Before the change, the downscope executor put the raw value form into the restricted set, so the `tenant` scope was filtered out and its protocol mappers and role scope mappings were dropped, while the token scope string still listed `tenant:alpha`. The scope level check is safe because `DownscopeAssertionGrantEnforcerExecutor.checkDownscope` already rejects any requested value that is not literally in the original token. `ParameterizedScopeMapper` reads the value from the authorization request context built from that same `scope` form parameter.",
+  "eudi": "No direct effect on EUDI deployments. The change only touches OAuth downscoping for JWT Authorization Grant and Standard Token Exchange with the `PARAMETERIZED_SCOPES` feature, not the OID4VCI or OID4VP flows.",
+  "good": [
+   "The fix is a single helper next to the existing check and reuses `ClientScopeModel.getParameterFromScope`, so value parsing stays in one place.",
+   "Both events that `DownscopeAssertionGrantEnforcerExecutor` handles, the JWT Authorization Grant and Standard Token Exchange, are covered by a regression test.",
+   "Each test also checks that a value which is not in the original token is still rejected with `invalid_scope`."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "services/src/main/java/org/keycloak/services/util/DefaultClientSessionContext.java",
+    "line": 238,
+    "title": "With parameterized scopes enabled the token scope string ignores the restricted scopes.",
+    "impact": "A realm that enables `PARAMETERIZED_SCOPES` and the downscope executor issues a token whose `scope` claim still lists a default scope such as `email` that downscoping removed, so a resource server that authorizes on `scope` sees a scope the original token did not carry.",
+    "detail": "`getScopeString` takes the `buildScopesStringFromAuthorizationRequest` path when the feature is on. That path filters only by `isIncludeInTokenScope` and `isClientScopePermittedForUser`, not by `isAllowed`, so default client scopes that `checkDownscope` left out of the restricted set still appear in the scope string while their mappers are dropped. `TokenManager.initToken` and `AccessTokenResponseBuilder.build` both use `getScopeString()` with no later filter. This existed before the PR and the PR does not make it worse. The new tests only check that `tenant:alpha` is present, so they would not catch it. In the token exchange test, `requester-client` has the default scope `default-scope1`, which the subject token lacks.",
+    "fix": "In a later PR, apply the `restrictedScopes` check in `buildScopesStringFromAuthorizationRequest`, using the same value aware matching. Add a case to `JWTAuthorizationGrantDownscopeParameterizedScopeTest` that asserts the full scope set when a default scope is missing from the assertion.",
+    "context": [
+     [
+      " ",
+      null,
+      233,
+      "     *"
+     ],
+     [
+      " ",
+      null,
+      234,
+      "     * @param ignoreIncludeInTokenScope ignore include in token scope from client scope options"
+     ],
+     [
+      " ",
+      null,
+      235,
+      "     *"
+     ],
+     [
+      " ",
+      null,
+      236,
+      "     * @return see description"
+     ],
+     [
+      " ",
+      null,
+      237,
+      "     */"
+     ],
+     [
+      " ",
+      null,
+      238,
+      "    private String buildScopesStringFromAuthorizationRequest(boolean ignoreIncludeInTokenScope) {"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Shortened the summary from five sentences to four by joining the safety statement with its reason and dropping the closing sentence about the tests, because the format allows at most four and `good` already covers the tests."
+   ]
+  },
+  "sha": "b54ae9570a9e6b0027db3df915d54a2555a46440",
+  "notes": [],
+  "discussed": "",
+  "date": "2026-12-18"
+ },
+ "56315": {
+  "verdict": "approve",
+  "headline": "Correct fix that treats key cache expiration as absolute milliseconds everywhere.",
+  "summary": "The PR makes `InfinispanPublicKeyStorageProvider` treat `PublicKeysWrapper.getExpirationTime()` as an absolute epoch millisecond timestamp. It passes the remaining validity as the Infinispan lifespan instead of the absolute value, stops returning keys from an expired entry, and makes `SpiffeBundleEndpointLoader` turn the relative `spiffe_refresh_hint` seconds into an absolute timestamp. Before the fix, SPIFFE bundles were always expired and lived only for a few hundred milliseconds in the cache, and SAML metadata entries outlived their `validUntil` or `cacheDuration`. The new unit tests cover throttled reloads, the exact deadline, the lifespan and entries that are expired on arrival, and the existing `SpiffeClientAuthTest.testKeysCached` covers the refresh hint conversion end to end.",
+  "eudi": "The SAML metadata loaders and `SpiffeBundleEndpointLoader` set an expiration on `PublicKeysWrapper`. The client, OIDC broker, Kubernetes and LinkedIn JWKS loaders set none, so key lookups for OID4VCI and OID4VP flows keep their current behaviour.",
+  "good": [
+   "The lifespan keeps the entry for at least `minTimeBetweenRequests`, so eviction cannot bypass the reload throttle.",
+   "All three lookup methods now check expiration again after a throttled reload and after a reload that returns an already expired entry.",
+   "The tests drive `Time` offsets and assert the loader call count, so throttling regressions show up."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProvider.java",
+    "line": 220,
+    "title": "The PR adds no upgrade note for expired SAML metadata no longer being used.",
+    "impact": "A SAML IdP with `isUseMetadataDescriptorUrl()` on that serves a static metadata file with a stale `validUntil` kept working before, and after the upgrade every signature check against it fails.",
+    "detail": "Before the PR, `getKeys` returned the keys of an expired entry. `XMLSignatureUtil.validateSingleNode` falls back to iterating the locator, and `SamlMetadataKeyLocator.iterator()` calls `getKeys`, so signatures still validated. Now `getKeys` and `getFirstPublicKey` return no key for such an entry, which `testEntryExpiredOnArrivalIsNotUsed` pins as intended. This matches SAML metadata semantics, but it is a visible behaviour change on the 26.6 branch and the PR adds no upgrade note. The SAML lookups also log nothing about the expiry, so the admin only sees an invalid signature.",
+    "fix": "Add a short note to the upgrading notes of the next 26.6 patch release, next to the existing `changes-26_6_*.adoc` files, that expired SAML metadata and SPIFFE bundles are no longer used. Consider logging a warning when a freshly loaded entry is already expired.",
+    "context": [
+     [
+      " ",
+      214,
+      216,
+      "        }"
+     ],
+     [
+      " ",
+      215,
+      217,
+      ""
+     ],
+     [
+      "-",
+      216,
+      null,
+      "        return entry == null"
+     ],
+     [
+      "+",
+      null,
+      218,
+      "        // an expired entry is not used: the reload can have been throttled by minTimeBetweenRequests, and a"
+     ],
+     [
+      "+",
+      null,
+      219,
+      "        // reloaded entry can be expired on arrival"
+     ],
+     [
+      "+",
+      null,
+      220,
+      "        return isExpired(entry)"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Dropped the nit about the warning at line 160, because `getPublicKey` is not on any SAML path and the SPIFFE path only reaches it with an expired entry when the refresh hint is shorter than `minTimeBetweenRequests`.",
+    "Corrected the followup finding to say the IdP kept working fully before the PR through the `getKeys` fallback in `XMLSignatureUtil.validateSingleNode`, not only in part.",
+    "Extended the followup finding with the missing expiry log on the SAML lookups and pointed the fix at the existing `changes-26_6_*.adoc` upgrade notes.",
+    "Retitled the followup finding after the missing upgrade note, because the behaviour itself is deliberate and pinned by `testEntryExpiredOnArrivalIsNotUsed`.",
+    "Reworded the second good point, because a failed reload throws in `reloadKeys` and never reaches the second expiration check.",
+    "Reworded the `eudi` sentence to drop the word only, because the list of loaders was checked by reading the known loaders and not by a full search."
+   ]
+  },
+  "sha": "fdcec0b0a03b8f0bef263a322780d8e9d7a9c0d5",
+  "notes": [],
+  "discussed": "2026-12-17T09:34:40Z",
+  "date": "2026-12-18"
+ },
+ "56225": {
+  "verdict": "approve",
+  "headline": "ML-DSA token signing and AKP thumbprints are correct and gated by an experimental feature.",
+  "summary": "The PR registers `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87` signature providers, maps them to `SHAKE256` for token hashes, adds `AKP` to `KeyWrapperUtil` and teaches `JWKSUtils.computeThumbprint` the `AKP` required members `alg`, `kty` and `pub`. The providers are only active when `oauth-ml-dsa` is on and FIPS is off, so default deployments see no change. The thumbprint now reads `alg` from the dedicated `JWK` field, and the unit test checks it against an independently built canonical JSON. I found nothing that must change before merge.",
+  "eudi": "EUDI deployments are not affected by default, because the feature is off and HAIP 1.0 only requires ES256. With the feature on, DPoP and the OID4VCI JWT proof check accept ML-DSA proofs, because both take their algorithms from the asymmetric `SignatureProvider` list.",
+  "good": [
+   "The `AKP` thumbprint uses the `alg`, `kty` and `pub` members and is tested against an independently computed SHA-256 value.",
+   "`AbstractMlDsaSignatureProviderFactory` declares `priv` as private key claim, so DPoP and OID4VCI proof checks reject ML-DSA JWKs that leak private key material.",
+   "One integration test covers code flow, refresh, client credentials, token exchange, introspection, userinfo and DPoP with ML-DSA."
+  ],
+  "findings": [
+   {
+    "severity": "followup",
+    "file": "docs/guides/server/post-quantum-cryptography.adoc",
+    "line": 26,
+    "title": "The post-quantum guide does not list the `oauth-ml-dsa` feature.",
+    "impact": "An admin who reads the guide to enable ML-DSA token signing finds only the TLS and WebAuthn features and does not learn the feature name or the FIPS restriction.",
+    "detail": "The capability table and sections cover `tls-hybrid-key-exchange` and `webauthn-ml-dsa` only. This PR makes `oauth-ml-dsa` usable for access tokens, ID tokens and DPoP, but the guide does not mention it. The feature is also silently unavailable in FIPS mode because `FeatureHelper.isMlDsaOAuthEnabled` returns false there. lhanusov raised this point in the conversation.",
+    "fix": "Add a row and a short section for `oauth-ml-dsa` that names the realm or client algorithm setting, the `mldsa-generated` key provider and the FIPS limitation.",
+    "context": [
+     [
+      " ",
+      null,
+      21,
+      "|Confidentiality of the data sent over incoming and outgoing TLS connections"
+     ],
+     [
+      " ",
+      null,
+      22,
+      ""
+     ],
+     [
+      " ",
+      null,
+      23,
+      "|<<webauthn-signatures,WebAuthn signature algorithms>>"
+     ],
+     [
+      " ",
+      null,
+      24,
+      "|`webauthn-ml-dsa`"
+     ],
+     [
+      " ",
+      null,
+      25,
+      "|Authenticity of WebAuthn credentials"
+     ],
+     [
+      " ",
+      null,
+      26,
+      "|==="
+     ]
+    ]
+   }
+  ],
+  "discussion": [
+   {
+    "ref": "c7765349757",
+    "status": "answered",
+    "point": "The author points to the OpenID Connect Token Hash Algorithms draft as the basis for mapping ML-DSA to `SHAKE256`.",
+    "answer": "The mapping follows the existing Ed448 branch in `JavaAlgorithm.getJavaAlgorithmForHash`. `TokenManager.generateOIDCHash` hashes through the `SHAKE256` `HashProvider` with no output length set, so the `at_hash` length is the JCA provider default, which the test also uses. I could not check that length against the draft text, and a fixed expected value in the test would pin it.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "stianst"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56225#issuecomment-7765349757",
+    "date": "2026-12-16",
+    "last": 7765349757
+   },
+   {
+    "ref": "t4947390945",
+    "status": "answered",
+    "point": "The reviewer asked whether the `AKP` thumbprint should be hashed with `SHAKE256`.",
+    "answer": "The author's reply holds. RFC 7638 leaves the hash to the using spec, and RFC 9449 Section 6.1 fixes `jkt` to SHA-256 for every key type, so `computeThumbprint` correctly stays on SHA-256 for `AKP`.",
+    "kind": "thread",
+    "where": "core/src/test/java/org/keycloak/util/JWKSUtilsTest.java:146",
+    "authors": [
+     "lhanusov"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56225#discussion_r4947390945",
+    "date": "2026-12-16",
+    "last": 4957830751
+   },
+   {
+    "ref": "c7801188519",
+    "status": "open",
+    "point": "The reviewer noted that `oauth-ml-dsa` is missing from the post-quantum cryptography guide.",
+    "answer": "The guide at this commit still lists only `tls-hybrid-key-exchange` and `webauthn-ml-dsa`. A follow-up PR is fine since the feature is experimental, and the section should mention that FIPS mode disables it.",
+    "kind": "comment",
+    "where": "",
+    "authors": [
+     "lhanusov"
+    ],
+    "url": "https://github.com/keycloak/keycloak/pull/56225#issuecomment-7801188519",
+    "date": "2026-12-17",
+    "last": 7801188519
+   }
+  ],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "I rewrote `eudi` to two sentences and replaced \"likely\" with a firm statement, because `JwtProofValidator.validateJwsHeader`, `SupportedCredentialConfiguration.parse` and `CryptoUtils.getSupportedAsymmetricSignatureAlgorithms` show that the OID4VCI JWT proof check accepts ML-DSA when the feature is on.",
+    "I corrected the answer to `c7765349757` to name the real `at_hash` path through `TokenManager.generateOIDCHash` and the `SHAKE256` `HashProvider`, and to say that the output length was not checked against the draft text."
+   ]
+  },
+  "sha": "e5212697793dbe3f84861c4c06556d5f4d0a688e",
+  "notes": [],
+  "discussed": "2026-12-17T09:17:50Z",
+  "date": "2026-12-18"
+ },
+ "56314": {
+  "verdict": "comment",
+  "headline": "Correct fix for cached key expiry, but expired SAML metadata now fails without clear logging.",
+  "summary": "The PR backports a fix to the public key cache. The cache used an absolute expiration in milliseconds as a relative Infinispan lifespan, and the SPIFFE loader stored its refresh hint in seconds as an absolute timestamp. The cache now uses the remaining validity as lifespan, keeps entries at least for `minTimeBetweenRequests`, and never returns keys from an expired entry. The logic is sound and well tested, but the new rejection of expired SAML metadata is a breaking change in a patch release that has no log line naming the expiry and no upgrade note.",
+  "eudi": "There is no effect on OpenID4VCI or OpenID4VP flows, because the trust material lookup behind attestation keys uses this cache through `DefaultTrustMaterialPublicKeyLoader`, which sets no expiration. Only the SAML metadata and SPIFFE bundle loaders set one, so only they change behaviour.",
+  "good": [
+   "The cache lifespan is now the remaining validity with a floor of `minTimeBetweenRequests`, so eviction can no longer bypass the reload throttling.",
+   "All three lookup paths check expiry again after a reload, so a throttled or already expired entry is never used.",
+   "The existing `SpiffeClientAuthTest.testKeysCached` pins the corrected seconds to milliseconds conversion end to end. It expects one fetch for two grants and a refetch after 350 seconds with a 300 second hint."
+  ],
+  "findings": [
+   {
+    "severity": "minor",
+    "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProvider.java",
+    "line": 316,
+    "title": "Keys from metadata that is expired on arrival are dropped with no log line that names the expiry and no upgrade note.",
+    "impact": "An admin who upgrades to this 26.8 patch with a SAML identity provider whose metadata URL serves a static file with a lapsed `validUntil` gets failed logins and nothing that names the expiry.",
+    "detail": "Before this change such a setup kept working. The old `getFirstPublicKey` returned the keys of an expired entry on each lookup that triggered a reload, and the old `getKeys` always returned them. When no key is located by hint, `XMLSignatureUtil.validateSingleNode` falls back to iterating the key locator, which calls `getKeys`. Now `getFirstPublicKey` and `getKeys`, the two lookups that `SamlMetadataKeyLocator` uses, return nothing for such an entry. The lookup that loads the metadata logs nothing above debug level, and later lookups only log the throttling warning `Won't load the keys for model`. `getPublicKey` logs that the key was not found while listing the requested `kid` as available. Rejecting expired metadata is deliberate, tested and the right reading of `validUntil`. The gap is that this is a breaking change in a patch release, none of the `changes-26_8_*.adoc` upgrade notes mention it, and the admin guide still describes `validUntil` as a maximum cache time.",
+    "fix": "Log a warning in `WrapperCallable.call` when `remaining` is not positive, with the model key and the expiration. Say in the `getPublicKey` warning that the entry is expired. Add a short entry to the upgrade notes of the release.",
+    "context": [
+     [
+      " ",
+      308,
+      312,
+      ""
+     ],
+     [
+      " ",
+      309,
+      313,
+      "                if (publicKeys.getExpirationTime() != null) {"
+     ],
+     [
+      "-",
+      310,
+      null,
+      "                    keys.put(modelKey, entry, publicKeys.getExpirationTime(), TimeUnit.MILLISECONDS);"
+     ],
+     [
+      "+",
+      null,
+      314,
+      "                    // the expiration time is an absolute timestamp; keep the entry at least for the minimum time between"
+     ],
+     [
+      "+",
+      null,
+      315,
+      "                    // requests, as evicting it earlier would discard lastRequestTime and bypass the reload throttling"
+     ],
+     [
+      "+",
+      null,
+      316,
+      "                    long remaining = publicKeys.getExpirationTime() - Time.currentTimeMillis();"
+     ]
+    ]
+   }
+  ],
+  "discussion": [],
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "check": {
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "changes": [
+    "Raised the finding from followup to minor, because the PR itself turns a working setup into failed logins and the project documents such breaking changes in the patch upgrade notes.",
+    "Moved the finding from line 189 to line 316, where the expired on arrival case can be detected and logged.",
+    "Corrected the detail of the finding, because throttled lookups do log a warning, only one that does not name the expiry.",
+    "Added to the detail why the setup worked before, which is the `getKeys` fallback in `XMLSignatureUtil.validateSingleNode`, and that the admin guide describes `validUntil` as a cache time.",
+    "Reworded the title, the impact and the fix of the finding to name the static metadata file with a lapsed `validUntil` and the exact place for the warning.",
+    "Reworded the `testKeysCached` point to say what the test asserts, after checking the test and the 300 second hint in the test framework.",
+    "Sharpened the EUDI sentence after a sweep of the key loaders found by file name, because the trust material loader on the attestation path uses the cache but sets no expiration.",
+    "Changed the verdict from approve to comment and updated the headline and the summary to match the minor finding."
+   ]
+  },
+  "sha": "e63a610cd13bbbc1d45a6215784251c1ec19828c",
+  "notes": [],
+  "discussed": "2026-12-17T09:33:58Z",
+  "date": "2026-12-18"
  }
 }

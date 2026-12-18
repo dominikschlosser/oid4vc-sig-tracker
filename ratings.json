@@ -1855,7 +1855,7 @@
   "specs": [],
   "note": "The downscope executor drops the claims of parameterized scopes in token exchange and the JWT Authorization Grant. EUDI wallets and verifiers use neither grant.",
   "why": "",
-  "checked": "2026-12-17T06:39:35Z",
+  "checked": "2026-12-18T06:39:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "56172": {
@@ -1882,7 +1882,7 @@
   "specs": [],
   "note": "This PR caps local cache entries, including the keys and CRL caches, at one hour and retries a failed cache invalidation once. It shortens how long a node can keep stale data after a lost cluster message, which is general cluster reliability.",
   "why": "",
-  "checked": "2026-12-17T06:39:35Z",
+  "checked": "2026-12-18T06:39:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "56195": {
@@ -1936,7 +1936,7 @@
   "specs": [],
   "note": "This PR lets Keycloak sign tokens with ML-DSA. EUDI credentials and HAIP use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-17T06:39:35Z",
+  "checked": "2026-12-18T06:39:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "56257": {
@@ -1972,7 +1972,7 @@
   "specs": [],
   "note": "This PR backports the fix for how long Keycloak caches SAML metadata and SPIFFE bundle keys. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
   "why": "",
-  "checked": "2026-12-17T06:37:56Z",
+  "checked": "2026-12-18T06:39:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "56315": {
@@ -1981,7 +1981,7 @@
   "specs": [],
   "note": "This PR is a second backport of the fix for how long Keycloak caches SAML metadata and SPIFFE bundle keys. EUDI issuance and presentation use neither SAML metadata nor SPIFFE.",
   "why": "",
-  "checked": "2026-12-17T06:37:56Z",
+  "checked": "2026-12-18T06:39:00Z",
   "rules": "7ba2d79152a94c62"
  },
  "56316": {
@@ -2036,6 +2036,33 @@
   "note": "A forged back-channel logout token breaks logins through an OIDC identity provider configured with a fixed public key. It concerns brokering to external IdPs and not OpenID4VC.",
   "why": "",
   "checked": "2026-12-17T06:37:56Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56343": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR keeps the remaining lifespan when SingleUseObjectProvider.replace updates an Infinispan entry, as #56342 asks. The leak it fixes shows in the CIBA flow, which EUDI issuance and presentation don't use.",
+  "why": "",
+  "checked": "2026-12-18T06:38:33Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56394": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This backport to 26.6 binds refresh tokens from standard token exchange to the client certificate of mTLS clients. EUDI wallets and verifiers don't use token exchange.",
+  "why": "",
+  "checked": "2026-12-18T06:38:33Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56403": {
+  "rating": "low",
+  "basis": "security",
+  "specs": [],
+  "note": "This task asks for an update to Quarkus 3.40.2.1, which fixes two critical CVEs, on all supported release lines. The issue does not say whether Keycloak is affected, and the update does not change an EUDI issuance or presentation step.",
+  "why": "",
+  "checked": "2026-12-18T06:38:33Z",
   "rules": "7ba2d79152a94c62"
  }
 }
