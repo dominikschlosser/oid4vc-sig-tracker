@@ -1410,7 +1410,7 @@
   "specs": [],
   "note": "This CVE reports that the JWT Authorization Grant ignores brute force lockouts. EUDI flows don't use the JWT Authorization Grant.",
   "why": "",
-  "checked": "2026-12-08T07:15:00Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "55785": {
@@ -1464,7 +1464,7 @@
   "specs": [],
   "note": "This issue proposes a faster rollout of post-quantum TLS and ML-DSA keys in Keycloak. No EUDI rule asks for post-quantum cryptography, and EUDI credentials are signed with ECDSA.",
   "why": "",
-  "checked": "2026-12-10T06:42:04Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "55821": {
@@ -1819,7 +1819,7 @@
   "specs": [],
   "note": "After a network partition two Keycloak nodes can each accept the same rotated refresh token once, so reuse detection fails. It needs a stolen refresh token, the optional Revoke Refresh Token setting and a cluster whose caches stay split after the partition.",
   "why": "",
-  "checked": "2026-12-12T06:38:33Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "56142": {
@@ -1882,7 +1882,7 @@
   "specs": [],
   "note": "This PR caps local cache entries, including the keys and CRL caches, at one hour and retries a failed cache invalidation once. It shortens how long a node can keep stale data after a lost cluster message, which is general cluster reliability.",
   "why": "",
-  "checked": "2026-12-18T06:39:00Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "56195": {
@@ -1936,7 +1936,7 @@
   "specs": [],
   "note": "This PR lets Keycloak sign tokens with ML-DSA. EUDI credentials and HAIP use ECDSA and don't need ML-DSA.",
   "why": "",
-  "checked": "2026-12-18T06:39:00Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "56257": {
@@ -2017,7 +2017,7 @@
   "specs": [],
   "note": "This issue adds tests and documentation for the size limits on logout and broker login parameters. EUDI issuance and presentation don't depend on these endpoints.",
   "why": "",
-  "checked": "2026-12-17T06:37:56Z",
+  "checked": "2026-12-19T07:37:49Z",
   "rules": "7ba2d79152a94c62"
  },
  "56342": {
@@ -2063,6 +2063,51 @@
   "note": "This task asks for an update to Quarkus 3.40.2.1, which fixes two critical CVEs, on all supported release lines. The issue does not say whether Keycloak is affected, and the update does not change an EUDI issuance or presentation step.",
   "why": "",
   "checked": "2026-12-18T06:38:33Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56407": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR backports to 26.6 the binding of refresh tokens from standard token exchange to the client certificate of mTLS clients, as #56394 asks. EUDI wallets and verifiers don't use token exchange.",
+  "why": "",
+  "checked": "2026-12-19T07:37:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56413": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This milestone promotes hybrid post-quantum key exchange in TLS 1.3 to supported. No EUDI rule asks for post-quantum TLS.",
+  "why": "",
+  "checked": "2026-12-19T07:37:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56414": {
+  "rating": "low",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "This PR builds the cache keys for issuer and client attribute lookups from length-prefixed SHA-256 hashes, so two different inputs can't share a key. The cache is local to each node and the change doesn't alter an EUDI issuance or presentation step.",
+  "why": "",
+  "checked": "2026-12-19T07:37:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56434": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "The CIMD executor resolves the host of a Client ID Metadata Document twice, so DNS rebinding can make Keycloak fetch an internal address. EUDI wallets authenticate with wallet attestations and don't use Client ID Metadata Documents.",
+  "why": "",
+  "checked": "2026-12-19T07:37:13Z",
+  "rules": "7ba2d79152a94c62"
+ },
+ "56435": {
+  "rating": "none",
+  "basis": "hygiene",
+  "specs": [],
+  "note": "The legacy V1 token exchange turns a stolen mTLS or DPoP bound token into a plain bearer token. EUDI wallets and verifiers don't use token exchange, and V1 token exchange is off by default.",
+  "why": "",
+  "checked": "2026-12-19T07:37:13Z",
   "rules": "7ba2d79152a94c62"
  }
 }
